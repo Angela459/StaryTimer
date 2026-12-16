@@ -29,24 +29,21 @@ jobs:
           test "$(git -C "$RUNNER_TEMP/flutter" rev-parse HEAD)" = 493b58a7f990b9f69491a0116208c713946ece77
           echo "$RUNNER_TEMP/flutter/bin" >> "$GITHUB_PATH"
 
-      - name: Build for iPhone and iPad
+      - name: Prepare iOS tools and dependencies
         run: |
           flutter --version
+          flutter precache --ios
           flutter pub get --enforce-lockfile
+
+      - name: Build for iPhone and iPad
+        run: |
           flutter build ios --release --no-codesign --no-pub
 
       - name: Package unsigned IPA
         run: |
           mkdir Payload
           cp -R build/ios/iphoneos/Runner.app Payload/
-          app=Payload/Runner.app
-          plutil -lint "$app/Info.plist"
-          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.starytimer.app
-          lipo -verify_arch arm64 "$app/Runner"
-          lipo -verify_arch arm64 "$app/Frameworks/App.framework/App"
-          test -s "$app/Frameworks/App.framework/flutter_assets/assets/qingjin.png"
-          test -s "$app/ZIPFoundation-LICENSE.txt"
-          version="$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")"
+          version="$(plutil -extract CFBundleShortVersionString raw Payload/Runner.app/Info.plist)"
           zip -q -r -y "StaryTimer-v$version-unsigned.ipa" Payload
           shasum -a 256 *.ipa
 
@@ -56,3 +53,14 @@ jobs:
           path: StaryTimer-*-unsigned.ipa
           if-no-files-found: error
           compression-level: 0
+
+      - name: Verify package
+        run: |
+          app=Payload/Runner.app
+          unzip -tq *.ipa
+          plutil -lint "$app/Info.plist"
+          test "$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")" = com.starytimer.app
+          lipo "$app/Runner" -verify_arch arm64
+          lipo "$app/Frameworks/App.framework/App" -verify_arch arm64
+          test -s "$app/Frameworks/App.framework/flutter_assets/assets/qingjin.png"
+          test -s "$app/ZIPFoundation-LICENSE.txt"
