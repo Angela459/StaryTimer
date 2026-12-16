@@ -4,6 +4,7 @@
 *.pyc
 *.swp
 .DS_Store
+Thumbs.db
 .atom/
 .build/
 .buildlog/
@@ -20,16 +21,31 @@ migrate_working_dir/
 
 # Cursor debug settings include local SDK paths and a USB device ID.
 /.vscode/
+.env
+.env.*
+!.env.example
 
 # Flutter/Dart/Pub related
 **/doc/api/
 **/ios/Flutter/.last_build_id
 .dart_tool/
+.flutter-plugins
 .flutter-plugins-dependencies
 .pub-cache/
 .pub/
-/build/
+build/
 /coverage/
+
+# Android packages, signing files and personal backups
+*.apk
+*.apk.idsig
+*.apks
+*.aab
+*.keystore
+*.jks
+*.p12
+key.properties
+StaryTimer_*.zip
 
 # Symbolication related
 app.*.symbols

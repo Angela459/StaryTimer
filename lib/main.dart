@@ -5,10 +5,15 @@ import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'duration_sheet.dart';
+import 'sky_glyphs.dart';
+import 'sky_motion.dart';
 import 'sky_pages.dart';
+import 'sky_theme.dart';
 import 'sky_widgets.dart';
 import 'stary_data.dart';
 import 'timer_model.dart';
+import 'timer_page.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -26,22 +31,14 @@ class StaryTimerApp extends StatelessWidget {
     locale: const Locale('zh', 'CN'),
     supportedLocales: const [Locale('zh', 'CN')],
     localizationsDelegates: GlobalMaterialLocalizations.delegates,
-    theme: ThemeData(
-      brightness: Brightness.dark,
-      colorScheme: ColorScheme.fromSeed(
-        seedColor: accent,
-        brightness: Brightness.dark,
-      ),
-      scaffoldBackgroundColor: const Color(0xFF080D19),
-      dialogTheme: const DialogThemeData(backgroundColor: Color(0xFF141F33)),
-    ),
+    theme: skyTheme(),
     home: const StaryHome(),
   );
 }
 
 enum _Page { tasks, timer, statistics, account, edit, history, help }
 
-enum _Menu { main, timers }
+enum _SkyAction { edit, scenes, help }
 
 class StaryHome extends StatefulWidget {
   const StaryHome({super.key});
@@ -54,17 +51,16 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   final FocusTimer _timer = FocusTimer();
   final math.Random _random = math.Random();
   late final Timer _ticker;
+  Timer? _dismissNotice;
+  String? _timerNotice;
   StaryStore? _store;
   StaryData? _data;
   Object? _loadError;
   _Page _page = _Page.timer;
-  _Menu? _menu;
   bool _hidden = false;
   bool _busy = false;
   SkyStar? _dragged;
   int _lastDisplayedSecond = -1;
-  final PageController _helpController = PageController();
-  int _helpPage = 0;
 
   StaryData get data => _data!;
 
@@ -82,7 +78,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _ticker.cancel();
-    _helpController.dispose();
+    _dismissNotice?.cancel();
     super.dispose();
   }
 
@@ -146,11 +142,52 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     _ => error.toString(),
   };
 
+  // Reserve the moon, clock, jade control and mountain shortcuts. Existing
+  // stars retain the user's own positions, including those in older saves.
+  Offset _newStarPosition() {
+    final size = MediaQuery.sizeOf(context);
+    final insets = MediaQuery.paddingOf(context);
+    final usableHeight = size.height - insets.vertical;
+    var best = Offset.zero;
+    var bestDistance = -1.0;
+    for (var i = 0; i < 24; i++) {
+      final fraction = .13 + _random.nextDouble() * .70;
+      final y = (insets.top + fraction * usableHeight) / size.height;
+      final edge = switch (fraction) {
+        < .21 => .29,
+        < .285 => .075,
+        < .36 => .18,
+        < .41 => .24,
+        < .52 => .10,
+        < .60 => .19,
+        < .71 => .15,
+        < .78 => .30,
+        _ => .50,
+      };
+      final side = .05 + _random.nextDouble() * (edge - .05);
+      final x = _random.nextBool() ? side : 1 - side;
+      var closest = double.infinity;
+      for (final star in data.stars) {
+        final dx = (star.x - x) * size.width;
+        final dy = (star.y - y) * size.height;
+        closest = math.min(closest, dx * dx + dy * dy);
+        if (closest <= bestDistance) break;
+      }
+      if (closest > bestDistance) {
+        best = Offset(x, y);
+        bestDistance = closest;
+        if (bestDistance >= 42 * 42) break;
+      }
+    }
+    return best;
+  }
+
   void _reward(int duration, {double? size}) {
+    final position = _newStarPosition();
     data.stars.add(
       SkyStar(
-        x: .1 + _random.nextDouble() * .8,
-        y: .1 + _random.nextDouble() * .8,
+        x: position.dx,
+        y: position.dy,
         size: size ?? 10 + _random.nextDouble() * 15,
         taskName: data.taskName,
         duration: duration,
@@ -166,6 +203,20 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     _save();
   }
 
+  // On the dial, show the result beside the controls instead of covering
+  // the navigation. Other screens keep their existing notification.
+  void _announceTimer(String message) {
+    if (_page != _Page.timer || _hidden) {
+      _message(message);
+      return;
+    }
+    _dismissNotice?.cancel();
+    _timerNotice = message;
+    _dismissNotice = Timer(const Duration(milliseconds: 2200), () {
+      if (mounted && _timerNotice != null) setState(() => _timerNotice = null);
+    });
+  }
+
   void _tick() {
     if (!mounted ||
         _data == null ||
@@ -178,9 +229,13 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     final duration = _timer.tick();
     if (duration > 0) _reward(duration);
     if (_timer.phase != oldPhase) {
-      _message('开始${_timer.phase.label}');
+      _announceTimer(
+        duration > 0
+            ? '点亮一颗星，开始${_timer.phase.label}'
+            : '开始${_timer.phase.label}',
+      );
     } else if (duration > 0) {
-      _message('恭喜完成！');
+      _announceTimer('倒计时完成，点亮一颗星');
     }
     final seconds = _timer.seconds;
     if (duration > 0 ||
@@ -192,32 +247,90 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   }
 
   void _navigate(_Page page) {
+    if (_page == _Page.edit) _endDrag();
     setState(() {
       _page = page;
-      _menu = null;
+      _timerNotice = null;
       _hidden = false;
-      if (page == _Page.help) _helpPage = 0;
     });
   }
 
-  bool get _canExit => _page == _Page.timer && !_hidden && _menu == null;
+  bool get _canExit => _page == _Page.timer && !_hidden;
 
   void _back() {
-    if (_hidden || _menu != null) {
-      setState(() {
-        _hidden = false;
-        _menu = null;
-      });
+    if (_hidden) {
+      setState(() => _hidden = false);
     } else {
       _navigate(_page == _Page.history ? _Page.account : _Page.timer);
     }
   }
 
-  void _chooseMode(TimerMode mode) {
+  Future<void> _skyMenu() async {
+    final action = await skyChoices(context, '我的星空', [
+      (_SkyAction.edit, const SkyGlyph(SkyIcon.stars), '整理星星', '拖动星星，查看专注记录'),
+      (
+        _SkyAction.scenes,
+        const SkyGlyph(SkyIcon.mountains),
+        '场景分层',
+        data.currentScene,
+      ),
+      (_SkyAction.help, const SkyGlyph(SkyIcon.scroll), '使用指南', null),
+    ]);
+    if (!mounted) return;
+    switch (action) {
+      case _SkyAction.edit:
+        _navigate(_Page.edit);
+      case _SkyAction.scenes:
+        await _scenes();
+      case _SkyAction.help:
+        _navigate(_Page.help);
+      case null:
+        return;
+    }
+  }
+
+  Future<void> _selectMode() async {
+    final mode = await skyChoices(context, '计时模式', [
+      (
+        TimerMode.pomodoro,
+        const SkyGlyph(SkyIcon.orbit),
+        '番茄钟',
+        !_timer.started && _timer.mode == TimerMode.pomodoro
+            ? '轻点设置专注与休息时长'
+            : '专注与休息自动交替',
+      ),
+      (
+        TimerMode.stopwatch,
+        const SkyGlyph(SkyIcon.sundial),
+        '正计时',
+        '结束时记录专注时长',
+      ),
+      (
+        TimerMode.countdown,
+        const SkyGlyph(SkyIcon.hourglass),
+        '倒计时',
+        !_timer.started && _timer.mode == TimerMode.countdown
+            ? '轻点设置倒计时时长'
+            : '设定时长，到点自动完成',
+      ),
+    ], selected: _timer.mode);
+    if (!mounted || mode == null) return;
+    if (mode == _timer.mode) {
+      if (!_timer.started && mode != TimerMode.stopwatch) await _editDuration();
+      return;
+    }
+    if (_timer.started) {
+      final change = await _confirm(
+        '切换计时模式',
+        '切换到「${mode.label}」将重置本次计时，未完成的时长不会记录。',
+        action: '切换',
+      );
+      if (!mounted || !change) return;
+    }
     setState(() {
       _timer.selectMode(mode);
+      _timerNotice = null;
       data.mode = mode;
-      _menu = null;
     });
     _save();
   }
@@ -225,10 +338,13 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   void _toggleTimer() {
     _tick();
     if (_timer.mode == TimerMode.countdown && _timer.countdownMs == 0) {
-      unawaited(_editCountdown());
+      unawaited(_editDuration());
       return;
     }
-    setState(_timer.toggle);
+    setState(() {
+      _timerNotice = null;
+      _timer.toggle();
+    });
   }
 
   double get _growingSize => (5 + _timer.elapsedMs / 60000).clamp(5, 25);
@@ -239,7 +355,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     final duration = _timer.finish();
     if (duration >= 1000) {
       _reward(duration, size: size);
-      _message('恭喜完成！');
+      _announceTimer('专注已记录，点亮一颗星');
     }
     setState(() {});
   }
@@ -251,40 +367,23 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     _save();
   }
 
-  Future<void> _editCountdown() async {
-    final seconds = _timer.countdownMs ~/ 1000;
-    final values = await _numbers('设置倒计时', [
-      ('小时', seconds ~/ 3600, 0, 99),
-      ('分钟', seconds ~/ 60 % 60, 0, 59),
-      ('秒钟', seconds % 60, 0, 59),
-    ]);
+  Future<void> _editDuration() async {
+    if (_timer.started || _timer.mode == TimerMode.stopwatch) return;
+    final values = await showDurationSheet(context, _timer);
     if (!mounted || values == null || _timer.started) return;
-    final duration = (values[0] * 3600 + values[1] * 60 + values[2]) * 1000;
-    if (duration == 0) {
-      _message('请设置大于零的倒计时时长。');
-      return;
-    }
-    setState(() => _timer.countdownMs = data.countdownMs = duration);
-    _save();
-  }
-
-  Future<void> _editPomodoro() async {
-    final current = _timer.settings;
-    final values = await _numbers('番茄钟设置', [
-      ('工作时长（分钟）', current.work, 1, 999),
-      ('短休息（分钟）', current.shortBreak, 1, 999),
-      ('长休息（分钟）', current.longBreak, 1, 999),
-      ('长休息间隔（次数）', current.interval, 1, 999),
-    ]);
-    if (!mounted || values == null || _timer.started) return;
-    setState(
-      () => _timer.settings = data.pomodoro = PomodoroSettings(
-        work: values[0],
-        shortBreak: values[1],
-        longBreak: values[2],
-        interval: values[3],
-      ),
-    );
+    setState(() {
+      if (_timer.mode == TimerMode.countdown) {
+        _timer.countdownMs = data.countdownMs =
+            (values[0] * 3600 + values[1] * 60 + values[2]) * 1000;
+      } else {
+        _timer.settings = data.pomodoro = PomodoroSettings(
+          work: values[0],
+          shortBreak: values[1],
+          longBreak: values[2],
+          interval: values[3],
+        );
+      }
+    });
     _save();
   }
 
@@ -302,8 +401,17 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     _save();
   }
 
-  void _selectTask(FocusTask task) {
-    setState(() => data.taskName = task.name);
+  Future<void> _selectTask(FocusTask task) async {
+    if (_timer.started && task.name != data.taskName) {
+      final change = await _confirm(
+        '切换任务',
+        '将本次计时归入「${task.name}」并继续计时？',
+        action: '切换',
+      );
+      if (!mounted || !change) return;
+    }
+    data.taskName = task.name;
+    _navigate(_Page.timer);
     _save();
   }
 
@@ -329,79 +437,85 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     _save();
   }
 
-  Future<void> _scenes() async {
-    setState(() => _menu = null);
-    await showDialog<void>(
-      context: context,
-      builder: (context) => StatefulBuilder(
-        builder: (context, updateDialog) => AlertDialog(
-          title: const Text('场景分层'),
-          content: SizedBox(
-            width: 300,
-            child: ListView(
-              shrinkWrap: true,
-              children: [
-                for (final name in data.scenes.keys)
-                  ListTile(
-                    selected: name == data.currentScene,
-                    title: Text(
-                      name,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    leading: Icon(
-                      name == data.currentScene
-                          ? Icons.radio_button_checked
-                          : Icons.radio_button_off,
-                    ),
-                    onTap: () {
-                      setState(() => data.currentScene = name);
-                      _save();
-                      Navigator.pop(context);
+  Future<void> _scenes() => showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    constraints: BoxConstraints(
+      maxWidth: 520,
+      maxHeight: MediaQuery.sizeOf(context).height * .82,
+    ),
+    builder: (context) => StatefulBuilder(
+      builder: (context, updateSheet) => SafeArea(
+        top: false,
+        child: ListView(
+          shrinkWrap: true,
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 18),
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(left: 16, bottom: 8),
+              child: Row(
+                children: [
+                  const Expanded(child: Text('场景分层', style: inscription)),
+                  TextButton.icon(
+                    onPressed: () async {
+                      await _nameScene(null);
+                      if (context.mounted) updateSheet(() {});
                     },
-                    trailing: PopupMenuButton<String>(
-                      tooltip: '管理$name',
-                      onSelected: (choice) async {
-                        if (choice == 'rename') {
-                          await _nameScene(name);
-                        } else {
-                          await _deleteScene(name);
-                        }
-                        if (context.mounted) updateDialog(() {});
-                      },
-                      itemBuilder: (_) => [
-                        const PopupMenuItem(
-                          value: 'rename',
-                          child: Text('重命名'),
-                        ),
-                        PopupMenuItem(
-                          value: 'delete',
-                          enabled: data.scenes.length > 1,
-                          child: const Text('删除'),
-                        ),
-                      ],
-                    ),
+                    icon: const Icon(Icons.add, size: 18),
+                    label: const Text('新建场景'),
                   ),
-              ],
+                ],
+              ),
             ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () async {
-                await _nameScene(null);
-                if (context.mounted) updateDialog(() {});
-              },
-              child: const Text('新建场景'),
-            ),
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text('关闭'),
-            ),
+            for (final scene in data.scenes.entries)
+              ListTile(
+                selected: scene.key == data.currentScene,
+                selectedTileColor: const Color(0xFF15414F),
+                shape: BeveledRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+                title: Text(
+                  scene.key,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                ),
+                subtitle: Text('${scene.value.length} 颗星星'),
+                leading: SkyGlyph(
+                  scene.key == data.currentScene
+                      ? SkyIcon.stars
+                      : SkyIcon.cloud,
+                ),
+                onTap: () {
+                  setState(() => data.currentScene = scene.key);
+                  _save();
+                  Navigator.pop(context);
+                },
+                trailing: PopupMenuButton<String>(
+                  tooltip: '管理${scene.key}',
+                  onSelected: (choice) async {
+                    if (choice == 'rename') {
+                      await _nameScene(scene.key);
+                    } else {
+                      await _deleteScene(scene.key);
+                    }
+                    if (context.mounted) updateSheet(() {});
+                  },
+                  itemBuilder: (_) => [
+                    const PopupMenuItem(value: 'rename', child: Text('重命名')),
+                    PopupMenuItem(
+                      value: 'delete',
+                      enabled: data.scenes.length > 1,
+                      child: const Text('删除'),
+                    ),
+                  ],
+                ),
+              ),
           ],
         ),
       ),
-    );
-  }
+    ),
+  );
 
   Future<void> _nameScene(String? oldName) async {
     final name = await _askText(
@@ -438,35 +552,69 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   }
 
   SkyStar? _starAt(Offset point, Size size) {
+    SkyStar? nearest;
+    var distance = double.infinity;
     for (final star in data.stars.reversed) {
       final center = Offset(star.x * size.width, star.y * size.height);
-      if ((center - point).distance <=
-          math.max(13, star.size * size.width / legacyWidth)) {
-        return star;
+      final radius = math.max(21, star.size * size.width / legacyWidth);
+      final delta = (center - point).distance;
+      if (delta <= radius && delta < distance) {
+        nearest = star;
+        distance = delta;
       }
     }
-    return null;
+    return nearest;
   }
 
   Future<void> _starInfo(SkyStar star) async {
-    final remove = await showDialog<bool>(
+    final remove = await showModalBottomSheet<bool>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('星星信息'),
-        content: Text(
-          '任务名称：${star.taskName}\n\n计时时长：${formatClock(star.duration ~/ 1000)}'
-          '\n\n完成日期：${star.date.isEmpty ? '未知日期' : star.date}',
+      useSafeArea: true,
+      builder: (context) => SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: const EdgeInsets.fromLTRB(26, 0, 26, 22),
+          child: Column(
+            children: [
+              const SkyGlyph(SkyIcon.stars, size: 32),
+              const SizedBox(height: 10),
+              Text(
+                star.taskName,
+                textAlign: TextAlign.center,
+                style: inscription.copyWith(fontSize: 20),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                formatClock(star.duration ~/ 1000),
+                style: clockStyle.copyWith(fontSize: 42),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                star.date.isEmpty ? '未知日期' : star.date,
+                style: const TextStyle(color: mist),
+              ),
+              const SizedBox(height: 24),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                children: [
+                  TextButton(
+                    onPressed: () => Navigator.pop(context, true),
+                    child: Text(
+                      '删除记录',
+                      style: TextStyle(
+                        color: Theme.of(context).colorScheme.error,
+                      ),
+                    ),
+                  ),
+                  FilledButton(
+                    onPressed: () => Navigator.pop(context),
+                    child: const Text('完成'),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context, true),
-            child: const Text('删除'),
-          ),
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('关闭'),
-          ),
-        ],
       ),
     );
     if (mounted && remove == true) await _deleteStar(star);
@@ -494,22 +642,10 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   }
 
   Future<void> _changeImage(SkyImage image) async {
-    final option = await showDialog<String>(
-      context: context,
-      builder: (context) => SimpleDialog(
-        title: Text('更换${image.label}'),
-        children: [
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'pick'),
-            child: const Text('选择图片'),
-          ),
-          SimpleDialogOption(
-            onPressed: () => Navigator.pop(context, 'reset'),
-            child: const Text('恢复默认'),
-          ),
-        ],
-      ),
-    );
+    final option = await skyChoices(context, '更换${image.label}', [
+      ('pick', const SkyGlyph(SkyIcon.mountains), '选择图片', null),
+      ('reset', const SkyGlyph(SkyIcon.back), '恢复默认', null),
+    ]);
     if (!mounted || option == null) return;
     await _fileAction(() async {
       final bytes = option == 'pick' ? await _store!.pickImage(image) : null;
@@ -589,30 +725,45 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     return result ?? false;
   }
 
-  Future<String?> _askText(String title, String label, {String? value}) =>
-      showDialog<String>(
-        context: context,
-        builder: (_) => _InputDialog<String>(
-          title: title,
-          fields: [(label, value ?? '', null, null)],
-          value: (values) => values.single.trim(),
-        ),
-      );
+  Future<String?> _askText(String title, String label, {String? value}) {
+    final form = GlobalKey<FormState>();
+    var name = value ?? '';
+    return showDialog<String>(
+      context: context,
+      builder: (context) {
+        void submit() {
+          if (form.currentState!.validate()) {
+            Navigator.pop(context, name.trim());
+          }
+        }
 
-  Future<List<int>?> _numbers(
-    String title,
-    List<(String, int, int, int)> fields,
-  ) => showDialog<List<int>>(
-    context: context,
-    builder: (_) => _InputDialog<List<int>>(
-      title: title,
-      fields: [
-        for (final (label, value, min, max) in fields)
-          (label, '$value', min, max),
-      ],
-      value: (values) => values.map(int.parse).toList(),
-    ),
-  );
+        return AlertDialog(
+          scrollable: true,
+          title: Text(title),
+          content: Form(
+            key: form,
+            child: TextFormField(
+              initialValue: name,
+              autofocus: true,
+              decoration: InputDecoration(labelText: label),
+              inputFormatters: [LengthLimitingTextInputFormatter(60)],
+              onChanged: (text) => name = text,
+              onFieldSubmitted: (_) => submit(),
+              validator: (text) =>
+                  text?.trim().isNotEmpty == true ? null : '请输入$label',
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text('取消'),
+            ),
+            FilledButton(onPressed: submit, child: const Text('确定')),
+          ],
+        );
+      },
+    );
+  }
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -642,45 +793,30 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
               if (!popped) _back();
             },
             child: LayoutBuilder(
-              builder: (context, constraints) =>
-                  _sky(SkyLayout(constraints.biggest)),
+              builder: (context, constraints) => _sky(constraints.biggest),
             ),
           ),
   );
 
-  Widget _sky(SkyLayout g) {
-    final visible = !_hidden && _page != _Page.edit && _page != _Page.help;
-    final showNavigation = visible && _page != _Page.history;
-    final inset = MediaQuery.viewPaddingOf(context).bottom;
+  Widget _sky(Size size) {
+    final editing = _page == _Page.edit;
+    final timerVisible = !_hidden && _page == _Page.timer;
+
     return Stack(
       fit: StackFit.expand,
       children: [
-        RepaintBoundary(
-          child: skyImage(
-            SkyImage.background,
-            data.images[SkyImage.background],
-            cacheWidth: 1500,
-          ),
-        ),
+        SkyBackdrop(image: data.images[SkyImage.background]),
         StarField(
           stars: data.stars,
           image: data.images[SkyImage.star],
+          moonVisible: timerVisible,
           growingSize:
-              visible &&
-                  _page == _Page.timer &&
+              timerVisible &&
                   _timer.mode == TimerMode.stopwatch &&
                   _timer.started
               ? math.max(10.0, _growingSize)
               : null,
         ),
-        if (visible)
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: g.width * .3,
-            child: artwork('topBar.png'),
-          ),
         if (_hidden)
           Semantics(
             label: '显示界面',
@@ -690,58 +826,39 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
               onTap: _back,
             ),
           )
-        else
-          _body(g),
-        if (showNavigation)
-          Positioned(
-            left: 0,
-            right: 0,
-            bottom: 0,
-            height: g.u(90) + inset,
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                IgnorePointer(child: artwork('bottomBar.png')),
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: g.u(12) + inset,
-                  height: g.u(56),
-                  child: Row(
-                    children: [
-                      for (final (page, name, asset) in [
-                        (_Page.tasks, '任务列表', 'task.png'),
-                        (_Page.timer, '计时器', 'beginTimer.png'),
-                        (_Page.statistics, '时间统计', 'numerical.png'),
-                        (_Page.account, '我的', 'account.png'),
-                      ])
-                        Expanded(
-                          child: ArtButton(
-                            label: name,
-                            onTap: () => _navigate(page),
-                            asset: asset,
-                            imageSize: g.u(36),
-                          ),
-                        ),
-                    ],
-                  ),
+        else if (editing)
+          _body(size)
+        else ...[
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    const Color(0x72000E21),
+                    timerVisible ? Colors.transparent : const Color(0x80001128),
+                    timerVisible ? Colors.transparent : const Color(0x73000F21),
+                    const Color(0xB0000E22),
+                  ],
+                  stops: const [0, .22, .8, 1],
                 ),
-              ],
+              ),
             ),
           ),
-        if (_menu != null) ...[
-          Positioned.fill(
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: _back,
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: SkyReveal(key: ValueKey(_page), child: _body(size)),
+              ),
             ),
           ),
-          _dropdown(g),
         ],
         if (_busy)
           const Positioned.fill(
             child: ColoredBox(
-              color: Color(0x33000000),
+              color: Color(0x66041429),
               child: Center(child: CircularProgressIndicator()),
             ),
           ),
@@ -749,22 +866,24 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _body(SkyLayout g) => switch (_page) {
+  Widget _body(Size size) => switch (_page) {
     _Page.timer => TimerPage(
-      layout: g,
       timer: _timer,
+      notice: _timerNotice,
       taskName: data.taskName,
-      onMode: () => setState(() => _menu = _Menu.timers),
-      onMenu: () => setState(() => _menu = _Menu.main),
+      onMode: _selectMode,
+      onMenu: _skyMenu,
       onHide: () => setState(() => _hidden = true),
       onTask: _editTaskName,
-      onSettings: _editPomodoro,
-      onCountdown: _editCountdown,
+      onDuration: _editDuration,
       onToggle: _toggleTimer,
       onFinish: _finishTimer,
+      onTasks: () => _navigate(_Page.tasks),
+      onStatistics: () => _navigate(_Page.statistics),
+      onAccount: () => _navigate(_Page.account),
     ),
     _Page.tasks => TasksPage(
-      layout: g,
+      onBack: _back,
       data: data,
       onAdd: _tasksAdd,
       onSelect: _selectTask,
@@ -772,83 +891,50 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
       onDelete: _deleteTask,
     ),
     _Page.statistics => StatisticsPage(
-      layout: g,
+      onBack: _back,
       durations: data.taskDurations,
+      scene: data.currentScene,
     ),
     _Page.account => AccountPage(
-      layout: g,
+      onBack: _back,
       data: data,
       onImage: _changeImage,
+      onScenes: _scenes,
       onImport: _import,
       onExport: _export,
       onHistory: () => _navigate(_Page.history),
     ),
     _Page.history => HistoryPage(
-      layout: g,
       stars: data.stars,
       onBack: _back,
       onDelete: _deleteStar,
     ),
-    _Page.edit => _editSky(g),
-    _Page.help => PageView.builder(
-      controller: _helpController,
-      itemCount: 6,
-      onPageChanged: (index) => _helpPage = index,
-      itemBuilder: (_, index) => Semantics(
-        label: '帮助第 ${index + 1} 步，共 6 步。点击继续。',
-        button: true,
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: () {
-            if (_helpPage == 5) {
-              _back();
-            } else {
-              _helpController.nextPage(
-                duration: const Duration(milliseconds: 180),
-                curve: Curves.easeOut,
-              );
-            }
-          },
-          child: ColoredBox(
-            color: Colors.black,
-            child: artwork('step${index + 1}.jpg', fit: BoxFit.contain),
-          ),
-        ),
-      ),
-    ),
+    _Page.edit => _editSky(size),
+    _Page.help => GuidePage(onBack: _back),
   };
 
-  Widget _editSky(SkyLayout g) => Stack(
+  Widget _editSky(Size size) => Stack(
     children: [
       Positioned.fill(
         child: GestureDetector(
           behavior: HitTestBehavior.opaque,
-          onDoubleTapDown: (event) {
-            final star = _starAt(event.localPosition, g.size);
-            if (star != null) {
-              _dragged = star;
-            }
-          },
-          onDoubleTap: () {
-            final star = _dragged;
-            _dragged = null;
+          onTapUp: (event) {
+            final star = _starAt(event.localPosition, size);
             if (star != null) unawaited(_starInfo(star));
           },
-          onDoubleTapCancel: () => _dragged = null,
           dragStartBehavior: DragStartBehavior.down,
-          onPanStart: (event) =>
-              _dragged = _starAt(event.localPosition, g.size),
+          onPanStart: (event) => _dragged = _starAt(event.localPosition, size),
           onPanUpdate: (event) {
             final star = _dragged;
             if (star == null) return;
-            final marginX = star.size / legacyWidth;
-            final marginY = marginX * g.width / g.height;
+            final marginX = math.max(star.size / legacyWidth, 14 / size.width);
+            final marginY = math.min(.45, marginX * size.width / size.height);
             setState(() {
-              star.x = (event.localPosition.dx / g.width).clamp(
+              star.x = (event.localPosition.dx / size.width).clamp(
                 marginX,
                 1 - marginX,
               );
-              star.y = (event.localPosition.dy / g.height).clamp(
+              star.y = (event.localPosition.dy / size.height).clamp(
                 marginY,
                 1 - marginY,
               );
@@ -858,152 +944,69 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
           onPanCancel: _endDrag,
         ),
       ),
-      g.at(
-        .146,
-        g.height / 14,
-        72,
-        72,
-        ArtButton(label: '完成星空编辑', onTap: _back, asset: 'back.png'),
+      SafeArea(
+        child: Align(
+          alignment: Alignment.topCenter,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
+            child: Row(
+              children: [
+                Expanded(
+                  child: IgnorePointer(
+                    child: Text(
+                      data.currentScene,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: inscription,
+                    ),
+                  ),
+                ),
+                Semantics(
+                  label: '完成星空编辑',
+                  button: true,
+                  excludeSemantics: true,
+                  child: FilledButton(
+                    onPressed: _back,
+                    child: const Text('完成'),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
+      if (_dragged == null)
+        IgnorePointer(
+          child: SafeArea(
+            child: Align(
+              alignment: Alignment.bottomCenter,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(22, 0, 22, 26),
+                child: SkyPanel(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    child: Text(
+                      data.stars.isEmpty ? '完成一次专注，点亮第一颗星' : '拖动星星调整位置，轻点查看记录',
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(fontSize: 13, color: moonlight),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
     ],
   );
 
   void _endDrag() {
     if (_dragged == null) return;
-    _dragged = null;
+    setState(() => _dragged = null);
     _save();
   }
-
-  Widget _dropdown(SkyLayout g) {
-    final timerModes = _menu == _Menu.timers;
-    return Positioned(
-      top: g.height / 14 + g.u(32),
-      left: g.u(timerModes ? 124 : 12),
-      width: g.u(112),
-      height: g.u(114),
-      child: Stack(
-        fit: StackFit.expand,
-        children: [
-          artwork(timerModes ? 'timerMode.png' : 'menu.png'),
-          Column(
-            children: [
-              for (final (label, selected, action)
-                  in <(String, bool, VoidCallback)>[
-                    if (timerModes)
-                      for (final mode in TimerMode.values)
-                        (
-                          mode.label,
-                          mode == _timer.mode,
-                          () => _chooseMode(mode),
-                        )
-                    else ...[
-                      ('编辑', false, () => _navigate(_Page.edit)),
-                      ('分层', false, _scenes),
-                      ('帮助', false, () => _navigate(_Page.help)),
-                    ],
-                  ])
-                Expanded(
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: action,
-                    child: Center(
-                      child: Text(
-                        label,
-                        style: TextStyle(
-                          color: selected ? accent : Colors.white,
-                          fontSize: g.u(13),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-            ],
-          ),
-        ],
-      ),
-    );
-  }
-}
-
-class _InputDialog<T> extends StatefulWidget {
-  const _InputDialog({
-    required this.title,
-    required this.fields,
-    required this.value,
-  });
-
-  final String title;
-  final List<(String, String, int?, int?)> fields;
-  final T Function(List<String>) value;
-
-  @override
-  State<_InputDialog<T>> createState() => _InputDialogState<T>();
-}
-
-class _InputDialogState<T> extends State<_InputDialog<T>> {
-  final _form = GlobalKey<FormState>();
-  late final List<String> _values = widget.fields
-      .map((field) => field.$2)
-      .toList();
-
-  void _submit() {
-    if (_form.currentState!.validate()) {
-      Navigator.pop(context, widget.value(_values));
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.title),
-    content: Form(
-      key: _form,
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final (index, (label, initial, min, max))
-                in widget.fields.indexed)
-              TextFormField(
-                initialValue: initial,
-                decoration: InputDecoration(labelText: label),
-                keyboardType: min != null
-                    ? TextInputType.number
-                    : TextInputType.text,
-                inputFormatters: min != null
-                    ? [
-                        FilteringTextInputFormatter.digitsOnly,
-                        LengthLimitingTextInputFormatter(3),
-                      ]
-                    : [LengthLimitingTextInputFormatter(60)],
-                autofocus: index == 0,
-                onChanged: (value) => _values[index] = value,
-                onFieldSubmitted: (_) {
-                  if (widget.fields.length == 1) _submit();
-                },
-                validator: (value) {
-                  if (min == null) {
-                    return value?.trim().isNotEmpty == true
-                        ? null
-                        : '请输入$label';
-                  }
-                  final number = int.tryParse(value ?? '');
-                  return number != null && number >= min && number <= max!
-                      ? null
-                      : '请输入 $min 至 $max';
-                },
-              ),
-          ],
-        ),
-      ),
-    ),
-    actions: [
-      TextButton(
-        onPressed: () => Navigator.pop(context),
-        child: const Text('取消'),
-      ),
-      TextButton(onPressed: _submit, child: const Text('确定')),
-    ],
-  );
 }
 
 class _NewTaskDialog extends StatefulWidget {
@@ -1020,6 +1023,7 @@ class _NewTaskDialogState extends State<_NewTaskDialog> {
 
   @override
   Widget build(BuildContext context) => AlertDialog(
+    scrollable: true,
     title: const Text('添加任务'),
     content: Form(
       key: _form,
@@ -1067,7 +1071,7 @@ class _NewTaskDialogState extends State<_NewTaskDialog> {
         onPressed: () => Navigator.pop(context),
         child: const Text('取消'),
       ),
-      TextButton(
+      FilledButton(
         onPressed: () {
           if (_form.currentState!.validate()) {
             Navigator.pop(context, FocusTask(_name, reminder: _reminder));

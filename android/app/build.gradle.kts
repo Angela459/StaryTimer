@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -5,11 +7,14 @@ plugins {
 }
 
 val localDebugNdk = providers.gradleProperty("staryTimerDebugNdkVersion").orNull
+val signingFile = rootProject.file("key.properties").takeIf { it.isFile }
+    ?: File(System.getProperty("user.home"), ".android/StaryTimer/key.properties")
 
 android {
     namespace = "com.starytimer.app"
     compileSdk = flutter.compileSdkVersion
-    ndkVersion = localDebugNdk ?: flutter.ndkVersion
+    ndkVersion = localDebugNdk ?: providers.gradleProperty("staryTimerNdkVersion")
+        .getOrElse(flutter.ndkVersion)
 
     if (localDebugNdk != null) {
         packaging.jniLibs.keepDebugSymbols.add("**/*.so")
@@ -22,7 +27,6 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "com.starytimer.app"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
@@ -36,11 +40,23 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (signingFile.isFile) {
+            val keys = Properties().apply {
+                signingFile.inputStream().use { load(it) }
+            }
+            create("release") {
+                storeFile = signingFile.parentFile.resolve(keys.getProperty("storeFile"))
+                storePassword = keys.getProperty("storePassword")
+                keyAlias = keys.getProperty("keyAlias")
+                keyPassword = keys.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 }

@@ -11,13 +11,13 @@ const legacyWidth = 1080.0;
 const legacyHeight = 2400.0;
 
 enum SkyImage {
-  avatar('avatar.jpg', 'defaultAvatar.png', '头像'),
-  background('background.jpg', 'background.png', '背景图片'),
-  star('star.png', 'defaultStar.png', '星星图片');
+  avatar('avatar.jpg', '头像'),
+  background('background.jpg', '背景图片'),
+  star('star.png', '星星图片');
 
-  const SkyImage(this.file, this.asset, this.label);
+  const SkyImage(this.file, this.label);
+  // File names in existing user saves and Processing backups.
   final String file;
-  final String asset;
   final String label;
 }
 

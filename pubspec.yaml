@@ -19,4 +19,15 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/
+    - assets/qingjin.png
+    - assets/jade_cloud.png
+    - assets/moon_star.png
+    - fonts/OFL.txt
+    - fonts/XiaoWei-OFL.txt
+  fonts:
+    - family: XiaoWei
+      fonts:
+        - asset: fonts/ZCOOLXiaoWei-Regular.ttf
+    - family: Cormorant Garamond
+      fonts:
+        - asset: fonts/CormorantGaramond.ttf

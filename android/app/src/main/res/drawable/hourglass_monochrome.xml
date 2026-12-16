@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Simplified silhouette for themed launchers. Cutouts remain transparent after tinting. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="108" android:viewportHeight="108">
+    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+        android:pathData="M37,27 Q39,26 41,28 L67,28 Q69,26 71,27 Q76,30 71,32
+            C80,47 59,50 59,55 C59,59 79,64 71,77
+            Q76,80 71,82 L37,82 Q32,80 37,77
+            C29,64 49,59 49,55 C49,50 28,47 37,32 Q32,30 37,27 Z
+            M42,32 L66,32 C75,44 55,47 55,55
+            C55,61 71,64 68,74 L61,67 L56,71 L51,66 L40,74
+            C37,64 53,61 53,55 C53,47 33,44 42,32 Z"/>
+    <path android:fillColor="#FFFFFFFF"
+        android:pathData="M54,33 Q55,40 62,41 Q55,42 54,49 Q53,42 46,41 Q53,40 54,33 Z"/>
+</vector>
