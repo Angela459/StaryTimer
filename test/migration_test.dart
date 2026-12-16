@@ -48,46 +48,50 @@ void main() {
     expect(timer.started, isTrue);
   });
 
-  test('旧版场景、任务、提醒和图片能导入并重新导出', () {
-    Uint8List bytes(Object value) =>
-        Uint8List.fromList(utf8.encode(jsonEncode(value)));
-    final oldBackup = {
-      'scene_毕业论文.json': bytes([
-        {
-          'posX': 540,
-          'posY': 600,
-          'size': 22,
-          'taskName': '写作',
-          'duration': 420000,
-          'date': '2025-10-03',
-        },
-      ]),
-      'tasks.json': bytes([
-        {
-          'name': '写作',
-          'duration': 420000,
-          'completedCount': 1,
-          'reminderDate': 1759449600000,
-        },
-      ]),
-      'avatar.jpg': Uint8List.fromList([12, 24, 36]),
-    };
-    final restored = StaryData.fromBackup(oldBackup);
-    expect(restored.currentScene, '毕业论文');
-    expect(restored.stars.single.x, .5);
-    expect(restored.stars.single.y, .25);
+  test('Flutter 备份保留场景坐标、任务、提醒和图片', () {
+    final saved = StaryData(
+      tasks: [
+        FocusTask(
+          '写作',
+          duration: 420000,
+          completedCount: 1,
+          reminder: DateTime.fromMillisecondsSinceEpoch(1759449600000),
+        ),
+      ],
+      currentScene: '毕业论文',
+      taskName: '写作',
+      scenes: {
+        '毕业论文': [
+          SkyStar(
+            x: .5,
+            y: .25,
+            size: 22,
+            taskName: '写作',
+            duration: 420000,
+            date: '2025-10-03',
+          ),
+        ],
+        '阅读': [],
+      },
+      images: {
+        SkyImage.avatar: Uint8List.fromList([12, 24, 36]),
+      },
+    );
+    final restored = StaryData.fromBackup(saved.toBackup(720, 1600));
+    expect(restored.toJson(), saved.toJson());
     expect(restored.taskDurations, {'写作': 420000});
-    expect(restored.tasks.single.completedCount, 1);
-    expect(
-      restored.tasks.single.reminder?.millisecondsSinceEpoch,
-      1759449600000,
+  });
+
+  test('拒绝缺少 Flutter 设置、坐标尺寸或当前场景的备份', () {
+    final files = StaryData().toBackup(720, 1600);
+    for (final name in files.keys) {
+      final incomplete = Map.of(files)..remove(name);
+      expect(() => StaryData.fromBackup(incomplete), throwsFormatException);
+    }
+    files['flutter_settings.json'] = Uint8List.fromList(
+      utf8.encode(jsonEncode({'currentScene': defaultScene})),
     );
-    final roundTrip = StaryData.fromBackup(restored.toBackup(720, 1600));
-    expect(roundTrip.toJson(), restored.toJson());
-    expect(
-      () => StaryData.fromBackup({'other.json': bytes([])}),
-      throwsFormatException,
-    );
+    expect(() => StaryData.fromBackup(files), throwsFormatException);
   });
 
   test('连续写入按顺序持久化，读取时恢复最后一个存档', () async {

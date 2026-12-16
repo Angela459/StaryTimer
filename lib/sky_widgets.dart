@@ -568,7 +568,7 @@ class _StarPainter extends CustomPainter {
               math.sin(
                 2 * math.pi * (clock.value * (4 + index % 5)) + index * 1.67,
               );
-      final scale = radius * size.width / legacyWidth * factor;
+      final scale = radius * size.width / starReferenceWidth * factor;
       canvas.save();
       canvas.translate(point.dx, point.dy);
       canvas.scale(scale);

@@ -7,8 +7,7 @@ import 'timer_model.dart';
 
 const defaultScene = '默认场景';
 const defaultTask = '学习';
-const legacyWidth = 1080.0;
-const legacyHeight = 2400.0;
+const starReferenceWidth = 1080.0;
 
 enum SkyImage {
   avatar('avatar.jpg', '头像'),
@@ -16,7 +15,6 @@ enum SkyImage {
   star('star.png', '星星图片');
 
   const SkyImage(this.file, this.label);
-  // File names in existing user saves and Processing backups.
   final String file;
   final String label;
 }
@@ -200,59 +198,40 @@ class StaryData {
 
   static bool isBackupFile(String name) =>
       name == 'tasks.json' ||
-      name == 'stars.json' ||
       name == 'flutter_settings.json' ||
       SkyImage.values.any((image) => image.file == name) ||
       RegExp(r'^scene_[^/\\]+\.json$').hasMatch(name);
 
-  factory StaryData.fromBackup(
-    Map<String, Uint8List> files, {
-    double fallbackWidth = legacyWidth,
-    double fallbackHeight = legacyHeight,
-  }) {
-    Object? decode(Uint8List bytes) {
-      final text = utf8.decode(bytes).trim();
-      return text.isEmpty ? null : jsonDecode(text);
-    }
+  factory StaryData.fromBackup(Map<String, Uint8List> files) {
+    // Flutter exports include settings and the screen size used for coordinates.
+    const invalid = FormatException('请选择星空计时器 Flutter 版导出的完整备份。');
+    final settings = files['flutter_settings.json'];
+    final tasks = files['tasks.json'];
+    if (settings == null || tasks == null) throw invalid;
 
-    final prefsFile = files['flutter_settings.json'];
-    final prefs = prefsFile == null
-        ? <String, dynamic>{}
-        : _map(decode(prefsFile));
-    final width = _number(
-      prefs['referenceWidth'],
-      fallbackWidth,
-    ).clamp(1, 20000).toDouble();
-    final height = _number(
-      prefs['referenceHeight'],
-      fallbackHeight,
-    ).clamp(1, 20000).toDouble();
+    final prefs = jsonDecode(utf8.decode(settings));
+    final taskList = jsonDecode(utf8.decode(tasks));
+    if (prefs is! Map<String, dynamic> || taskList is! List) throw invalid;
+    final width = _number(prefs['referenceWidth'], 0);
+    final height = _number(prefs['referenceHeight'], 0);
+    if (width <= 0 || height <= 0) throw invalid;
+
     final scenes = <String, List<SkyStar>>{};
     for (final entry in files.entries) {
-      if (entry.key.startsWith('scene_') && isBackupFile(entry.key)) {
-        final name = entry.key.substring(6, entry.key.length - 5);
-        scenes[name] = _stars(decode(entry.value), width, height);
-      }
+      if (!entry.key.startsWith('scene_') || !isBackupFile(entry.key)) continue;
+      final name = entry.key.substring(6, entry.key.length - 5);
+      final stars = jsonDecode(utf8.decode(entry.value));
+      if (stars is! List) throw invalid;
+      scenes[name] = _stars(stars, width, height);
     }
-    final oldStars = files['stars.json'];
-    if (scenes.isEmpty && oldStars != null) {
-      scenes[defaultScene] = _stars(decode(oldStars), width, height);
-    }
-    final taskFile = files['tasks.json'];
-    final images = {
-      for (final image in SkyImage.values)
-        if (files[image.file] case final Uint8List bytes) image: bytes,
-    };
-    if (scenes.isEmpty &&
-        taskFile == null &&
-        images.isEmpty &&
-        prefsFile == null) {
-      throw const FormatException('压缩包里没有星空计时器数据。');
-    }
+    if (!scenes.containsKey(prefs['currentScene'])) throw invalid;
     return StaryData._restore(
       scenes: scenes,
-      tasks: taskFile == null ? [] : _tasks(decode(taskFile)),
-      images: images,
+      tasks: _tasks(taskList),
+      images: {
+        for (final image in SkyImage.values)
+          if (files[image.file] case final Uint8List bytes) image: bytes,
+      },
       preferences: prefs,
     );
   }
@@ -307,32 +286,9 @@ class StaryStore {
     return StaryStore(File(path!));
   }
 
-  Future<StaryData> load({
-    double width = legacyWidth,
-    double height = legacyHeight,
-  }) async {
-    if (await _file.exists()) {
-      return StaryData.fromJson(_map(jsonDecode(await _file.readAsString())));
-    }
-    final legacyPath = await _platform.invokeMethod<String>('legacyPath');
-    if (legacyPath == null) return StaryData();
-    final legacy = Directory(legacyPath);
-    if (!await legacy.exists()) return StaryData();
-    final files = <String, Uint8List>{};
-    await for (final child in legacy.list(followLinks: false)) {
-      final name = child.uri.pathSegments.last;
-      if (child is File && StaryData.isBackupFile(name)) {
-        files[name] = await child.readAsBytes();
-      }
-    }
-    if (files.isEmpty) return StaryData();
-    final imported = StaryData.fromBackup(
-      files,
-      fallbackWidth: width,
-      fallbackHeight: height,
-    );
-    await save(imported);
-    return imported;
+  Future<StaryData> load() async {
+    if (!await _file.exists()) return StaryData();
+    return StaryData.fromJson(_map(jsonDecode(await _file.readAsString())));
   }
 
   Future<void> save(StaryData data) {

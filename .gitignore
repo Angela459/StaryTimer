@@ -41,6 +41,10 @@ build/
 *.apk.idsig
 *.apks
 *.aab
+*.ipa
+*.xcarchive/
+*.mobileprovision
+*.p8
 *.keystore
 *.jks
 *.p12

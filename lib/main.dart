@@ -90,12 +90,8 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   Future<void> _load() async {
     setState(() => _loadError = null);
     try {
-      final pixels = View.of(context).physicalSize;
       final store = await StaryStore.open();
-      final loaded = await store.load(
-        width: pixels.width,
-        height: pixels.height,
-      );
+      final loaded = await store.load();
       if (!mounted) return;
       setState(() {
         _store = store;
@@ -556,7 +552,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     var distance = double.infinity;
     for (final star in data.stars.reversed) {
       final center = Offset(star.x * size.width, star.y * size.height);
-      final radius = math.max(21, star.size * size.width / legacyWidth);
+      final radius = math.max(21, star.size * size.width / starReferenceWidth);
       final delta = (center - point).distance;
       if (delta <= radius && delta < distance) {
         nearest = star;
@@ -927,7 +923,10 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
           onPanUpdate: (event) {
             final star = _dragged;
             if (star == null) return;
-            final marginX = math.max(star.size / legacyWidth, 14 / size.width);
+            final marginX = math.max(
+              star.size / starReferenceWidth,
+              14 / size.width,
+            );
             final marginY = math.min(.45, marginX * size.width / size.height);
             setState(() {
               star.x = (event.localPosition.dx / size.width).clamp(

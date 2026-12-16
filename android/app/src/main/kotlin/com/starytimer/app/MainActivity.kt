@@ -55,7 +55,6 @@ class MainActivity : FlutterActivity() {
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "storePath" -> result.success(File(filesDir, "stary_timer.json").absolutePath)
-                    "legacyPath" -> result.success(getExternalFilesDir(null)?.absolutePath)
                     "pickImage" -> chooseDocument(DocumentRequest(call.method, result), "image/*")
                     "importZip" -> chooseDocument(DocumentRequest(call.method, result), "application/zip")
                     "exportZip" -> {
@@ -197,6 +196,6 @@ class MainActivity : FlutterActivity() {
         const val MAX_IMAGE_BYTES = 16 * 1024 * 1024
         const val MAX_BACKUP_BYTES = 64 * 1024 * 1024
         val SCENE_FILE = Regex("""scene_[^/\\]+\.json""")
-        val BACKUP_FILES = setOf("tasks.json", "stars.json", "flutter_settings.json", "avatar.jpg", "background.jpg", "star.png")
+        val BACKUP_FILES = setOf("tasks.json", "flutter_settings.json", "avatar.jpg", "background.jpg", "star.png")
     }
 }
