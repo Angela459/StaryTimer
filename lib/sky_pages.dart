@@ -621,7 +621,7 @@ class AccountPage extends StatelessWidget {
             ),
             const SizedBox(height: 12),
             Text(
-              '当前场景　·　${data.stars.length} 颗星星',
+              '当前场景　·　${sceneStarCount(data.stars.length)}',
               textAlign: TextAlign.center,
               style: const TextStyle(
                 color: moonlight,
@@ -781,9 +781,13 @@ class GuidePage extends StatelessWidget {
               (
                 SkyIcon.eye,
                 '欣赏与整理星空',
-                '轻点右上角的眼睛隐藏界面，再轻点屏幕恢复。轻点左上角的「星空」，进入「整理星星」。重叠的星星会临时分开，虚线指向原位。拖动调整位置，轻点查看或删除记录，按住下方按钮查看原景。',
+                '轻点右上角的眼睛隐藏界面，再轻点屏幕恢复。轻点左上角的「星空」，进入「整理星星」。所有星星会在原位高亮。拖动调整位置，轻点查看或删除记录。点「一键排序」自动分散当前场景的星星，继续拖动或退出前可撤销。',
               ),
-              (SkyIcon.cloud, '切换场景', '在「场景分层」中创建不同的星空。每个场景各自保存星星、历史记录和时间统计。'),
+              (
+                SkyIcon.cloud,
+                '切换场景',
+                '在「场景分层」中创建不同的星空。每个场景最多 $maxStarsPerScene 颗，独立统计专注时长。满后再点亮一颗星，会自动切换到新建的编号场景，原记录全部保留。',
+              ),
               (
                 SkyIcon.orbit,
                 '查看统计与备份',

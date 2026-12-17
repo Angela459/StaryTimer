@@ -8,6 +8,9 @@ import 'timer_model.dart';
 const defaultScene = '默认场景';
 const defaultTask = '学习';
 const starReferenceWidth = 1080.0;
+const maxStarsPerScene = 60;
+
+String sceneStarCount(int count) => '$count / $maxStarsPerScene 颗';
 
 enum SkyImage {
   avatar('avatar.jpg', '头像'),
@@ -102,9 +105,27 @@ class StaryData {
     this.countdownMs = 1500000,
     this.pomodoro = const PomodoroSettings(),
     Map<SkyImage, Uint8List>? images,
-  }) : scenes = scenes ?? {defaultScene: []},
+  }) : scenes = scenes == null ? {defaultScene: []} : Map.of(scenes),
        tasks = tasks ?? [FocusTask(defaultTask)],
-       images = images ?? {};
+       images = images ?? {} {
+    // Reserve every existing name before splitting a local save or ZIP.
+    // Copy contiguous ranges so dates, positions and task totals survive.
+    final originalCount = this.scenes.length;
+    for (final scene in this.scenes.entries.toList()) {
+      final records = scene.value;
+      if (records.length <= maxStarsPerScene) continue;
+      var name = scene.key;
+      for (var i = 0; i < records.length; i += maxStarsPerScene) {
+        if (i > 0) name = _nextSceneName(name);
+        final end = (i + maxStarsPerScene).clamp(i, records.length);
+        this.scenes[name] = records.sublist(i, end);
+      }
+      if (currentScene == scene.key) currentScene = name;
+    }
+    splitOnLoad = this.scenes.length > originalCount;
+  }
+
+  late final bool splitOnLoad;
 
   final Map<String, List<SkyStar>> scenes;
   final List<FocusTask> tasks;
@@ -116,6 +137,36 @@ class StaryData {
   PomodoroSettings pomodoro;
 
   List<SkyStar> get stars => scenes[currentScene]!;
+  bool get sceneFull => stars.length >= maxStarsPerScene;
+
+  String _nextSceneName(String name) {
+    final numbered = RegExp(r'^(.+) \(([0-9]{1,8})\)$').firstMatch(name);
+    final base = numbered?[1] ?? name;
+    var number = numbered == null ? 2 : int.parse(numbered[2]!) + 1;
+    while (scenes.containsKey('$base ($number)')) {
+      number++;
+    }
+    return '$base ($number)';
+  }
+
+  /// The first star after a full scene starts a new one, never replacing
+  /// another scene or interrupting a running timer.
+  String? recordStar(SkyStar star) {
+    String? created;
+    if (sceneFull) {
+      created = _nextSceneName(currentScene);
+      scenes[created] = [];
+      currentScene = created;
+    }
+    stars.add(star);
+    for (final task in tasks) {
+      if (task.name == star.taskName) {
+        task.duration += star.duration;
+        break;
+      }
+    }
+    return created;
+  }
 
   Map<String, int> get taskDurations {
     final result = <String, int>{};

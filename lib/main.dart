@@ -41,6 +41,8 @@ enum _Page { tasks, timer, statistics, account, edit, history, help }
 
 enum _SkyAction { edit, scenes, help }
 
+const _splitNotice = '每个场景最多 $maxStarsPerScene 颗，超出的星星已保存在编号场景中';
+
 class StaryHome extends StatefulWidget {
   const StaryHome({super.key});
 
@@ -50,6 +52,7 @@ class StaryHome extends StatefulWidget {
 
 class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   final FocusTimer _timer = FocusTimer();
+  final _sceneRevision = ValueNotifier<int>(0);
   final math.Random _random = math.Random();
   late final Timer _ticker;
   Timer? _dismissNotice;
@@ -80,6 +83,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _updates?.dispose();
+    _sceneRevision.dispose();
     _ticker.cancel();
     _dismissNotice?.cancel();
     super.dispose();
@@ -104,6 +108,10 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
         _updates = AppUpdates(store.updatePreferences);
         _applyData(loaded);
       });
+      if (loaded.splitOnLoad) {
+        _save();
+        _message(_splitNotice);
+      }
       unawaited(_initializeUpdates());
     } catch (error) {
       if (mounted) setState(() => _loadError = error);
@@ -201,6 +209,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
       };
       final side = .05 + _random.nextDouble() * (edge - .05);
       final x = _random.nextBool() ? side : 1 - side;
+      if (data.sceneFull) return Offset(x, y);
       var closest = double.infinity;
       for (final star in data.stars) {
         final dx = (star.x - x) * size.width;
@@ -217,9 +226,9 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     return best;
   }
 
-  void _reward(int duration, {double? size}) {
+  void _reward(int duration, String notice, {double? size}) {
     final position = _newStarPosition();
-    data.stars.add(
+    final created = data.recordStar(
       SkyStar(
         x: position.dx,
         y: position.dy,
@@ -229,13 +238,17 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
         date: formatDate(DateTime.now()),
       ),
     );
-    for (final task in data.tasks) {
-      if (task.name == data.taskName) {
-        task.duration += duration;
-        break;
-      }
-    }
+    if (created != null) _located = null;
+    // The scene picker can be open when a countdown or focus period ends.
+    _sceneRevision.value++;
     _save();
+    _announceTimer(
+      created == null
+          ? notice
+          : created.length <= 14
+          ? '场景已满，新星已存入「$created」'
+          : '场景已满，新星已存入新建的编号场景',
+    );
   }
 
   // On the dial, show the result beside the controls instead of covering
@@ -262,15 +275,15 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     }
     final oldPhase = _timer.phase;
     final duration = _timer.tick();
-    if (duration > 0) _reward(duration);
-    if (_timer.phase != oldPhase) {
-      _announceTimer(
-        duration > 0
+    if (duration > 0) {
+      _reward(
+        duration,
+        _timer.phase != oldPhase
             ? '点亮一颗星，开始${_timer.phase.label}'
-            : '开始${_timer.phase.label}',
+            : '倒计时完成，点亮一颗星',
       );
-    } else if (duration > 0) {
-      _announceTimer('倒计时完成，点亮一颗星');
+    } else if (_timer.phase != oldPhase) {
+      _announceTimer('开始${_timer.phase.label}');
     }
     final seconds = _timer.seconds;
     if (duration > 0 ||
@@ -391,8 +404,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     final size = math.max(10.0, _growingSize);
     final duration = _timer.finish();
     if (duration >= 1000) {
-      _reward(duration, size: size);
-      _announceTimer('专注已记录，点亮一颗星');
+      _reward(duration, '专注已记录，点亮一颗星', size: size);
     }
     setState(() {});
   }
@@ -482,8 +494,9 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
       maxWidth: 520,
       maxHeight: MediaQuery.sizeOf(context).height * .82,
     ),
-    builder: (context) => StatefulBuilder(
-      builder: (context, updateSheet) => SafeArea(
+    builder: (context) => ValueListenableBuilder<int>(
+      valueListenable: _sceneRevision,
+      builder: (context, _, _) => SafeArea(
         top: false,
         child: ListView(
           shrinkWrap: true,
@@ -497,12 +510,19 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
                   TextButton.icon(
                     onPressed: () async {
                       await _nameScene(null);
-                      if (context.mounted) updateSheet(() {});
+                      if (context.mounted) _sceneRevision.value++;
                     },
                     icon: const Icon(Icons.add, size: 18),
                     label: const Text('新建场景'),
                   ),
                 ],
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(16, 0, 16, 12),
+              child: Text(
+                '每个场景最多 $maxStarsPerScene 颗。满后再点亮星星，自动新建并切换到下一个编号场景。',
+                style: TextStyle(fontSize: 13, color: mist),
               ),
             ),
             for (final scene in data.scenes.entries)
@@ -517,7 +537,11 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                 ),
-                subtitle: Text('${scene.value.length} 颗星星'),
+                subtitle: Text(
+                  scene.value.length >= maxStarsPerScene
+                      ? '${sceneStarCount(scene.value.length)} · 已满'
+                      : sceneStarCount(scene.value.length),
+                ),
                 leading: SkyGlyph(
                   scene.key == data.currentScene
                       ? SkyIcon.stars
@@ -536,7 +560,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
                     } else {
                       await _deleteScene(scene.key);
                     }
-                    if (context.mounted) updateSheet(() {});
+                    if (context.mounted) _sceneRevision.value++;
                   },
                   itemBuilder: (_) => [
                     const PopupMenuItem(value: 'rename', child: Text('重命名')),
@@ -589,6 +613,8 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   }
 
   Future<void> _starInfo(SkyStar star) async {
+    // A timer can fill the scene while the details sheet is open.
+    final scene = data.stars;
     final remove = await showModalBottomSheet<bool>(
       context: context,
       useSafeArea: true,
@@ -639,10 +665,10 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (mounted && remove == true) await _deleteStar(star);
+    if (mounted && remove == true) await _deleteStar(star, scene);
   }
 
-  Future<void> _deleteStar(SkyStar star) async {
+  Future<void> _deleteStar(SkyStar star, List<SkyStar> scene) async {
     if (!await _confirm(
           '删除记录',
           '删除「${star.taskName}」的这次记录及对应星星？',
@@ -652,7 +678,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
       return;
     }
     setState(() {
-      if (!data.stars.remove(star)) return;
+      if (!scene.remove(star)) return;
       for (final task in data.tasks) {
         if (task.name == star.taskName) {
           task.duration = math.max(0, task.duration - star.duration);
@@ -710,7 +736,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
       await _store!.save(imported);
       if (!mounted) return;
       setState(() => _applyData(imported));
-      _message('导入数据成功');
+      _message(imported.splitOnLoad ? _splitNotice : '导入数据成功');
     });
   }
 
@@ -821,6 +847,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   Widget _sky() {
     if (_page == _Page.edit || _page == _Page.history) {
       return StarOrganizer(
+        key: ValueKey(data.currentScene),
         data: data,
         grouped: _page == _Page.history,
         located: _located,

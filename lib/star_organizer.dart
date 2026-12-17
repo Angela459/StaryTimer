@@ -1,4 +1,3 @@
-import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show DragStartBehavior;
@@ -35,30 +34,6 @@ class StarOrganizer extends StatefulWidget {
 }
 
 class _StarOrganizerState extends State<StarOrganizer> {
-  bool _peek = false;
-  Timer? _briefPreview;
-  DateTime? _pressedAt;
-
-  @override
-  void dispose() {
-    _briefPreview?.cancel();
-    super.dispose();
-  }
-
-  void _shortPreview() {
-    final start = _pressedAt;
-    _pressedAt = null;
-    if (start != null &&
-        DateTime.now().difference(start).inMilliseconds > 200) {
-      return;
-    }
-    _preview(true);
-    _briefPreview = Timer(
-      const Duration(milliseconds: 1100),
-      () => _preview(false),
-    );
-  }
-
   SkyStar? _selected;
   final _bucket = PageStorageBucket();
 
@@ -74,15 +49,10 @@ class _StarOrganizerState extends State<StarOrganizer> {
     if (widget.grouped != oldWidget.grouped ||
         widget.located != oldWidget.located) {
       _selected = widget.located;
-      _peek = false;
     }
     if (_selected != null && !widget.data.stars.contains(_selected)) {
       _selected = null;
     }
-  }
-
-  void _preview(bool value) {
-    if (value != _peek) setState(() => _peek = value);
   }
 
   @override
@@ -94,171 +64,95 @@ class _StarOrganizerState extends State<StarOrganizer> {
     return Stack(
       fit: StackFit.expand,
       children: [
-        SkyBackdrop(image: data.images[SkyImage.background], showLights: _peek),
-        if (_peek)
-          StarField(
-            stars: stars,
-            image: data.images[SkyImage.star],
-            moonVisible: false,
-          ),
-        IgnorePointer(
-          ignoring: _peek,
-          child: AnimatedOpacity(
-            opacity: _peek ? 0 : 1,
-            duration: motionDuration(context, 180),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                const DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Color(0xF0031226),
-                        Color(0x99011127),
-                        Color(0x9C021328),
-                        Color(0xD5011227),
-                      ],
-                      stops: [0, .19, .78, 1],
-                    ),
-                  ),
-                ),
-                if (stars.isEmpty)
-                  const Center(child: Text('完成一次专注，点亮第一颗星', style: inscription))
-                else if (widget.grouped)
-                  SafeArea(
-                    child: Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 560),
-                        child: PageStorage(
-                          bucket: _bucket,
-                          child: _GroupedStars(
-                            stars: stars,
-                            onLocate: widget.onLocate,
-                            onInspect: widget.onInspect,
-                          ),
-                        ),
-                      ),
-                    ),
-                  )
-                else
-                  _StarMap(
-                    stars: stars,
-                    selected: showStar,
-                    onSelect: (s) => setState(() => _selected = s),
-                    onInspect: widget.onInspect,
-                    onSave: widget.onSave,
-                  ),
-                SafeArea(
-                  child: Align(
-                    alignment: Alignment.topCenter,
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(17, 12, 17, 0),
-                      child: Row(
-                        children: [
-                          const SkyGlyph(SkyIcon.stars, size: 32),
-                          const SizedBox(width: 9),
-                          Expanded(
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  widget.grouped ? '星星总览' : '整理星星',
-                                  maxLines: 1,
-                                  style: inscription.copyWith(
-                                    fontSize: 21,
-                                    letterSpacing: 3,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  '${data.currentScene} · ${stars.length} 颗',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 13,
-                                    color: mist,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          FilledButton(
-                            onPressed: widget.onBack,
-                            child: Text(backToGroups ? '查看分组' : '完成'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                if (!widget.grouped && showStar != null)
-                  SafeArea(
-                    child: Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 0, 16, 70),
-                        child: TextButton(
-                          onPressed: () => widget.onInspect(showStar),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Flexible(
-                                child: Text(
-                                  showStar.taskName,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: inscription,
-                                ),
-                              ),
-                              const SizedBox(width: 10),
-                              Text(formatClock(showStar.duration ~/ 1000)),
-                              const SizedBox(width: 10),
-                              Text(
-                                showStar.date,
-                                style: const TextStyle(
-                                  color: mist,
-                                  fontSize: 12,
-                                ),
-                              ),
-                              const Icon(Icons.chevron_right, size: 16),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
+        SkyBackdrop(image: data.images[SkyImage.background], showLights: false),
+        const DecoratedBox(
+          decoration: BoxDecoration(
+            gradient: LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Color(0xF0031226),
+                Color(0x99011127),
+                Color(0x9C021328),
+                Color(0xD5011227),
               ],
+              stops: [0, .19, .78, 1],
             ),
           ),
         ),
-        SafeArea(
-          child: Align(
-            alignment: Alignment.bottomCenter,
-            child: Padding(
-              padding: const EdgeInsets.only(bottom: 15),
-              child: AnimatedOpacity(
-                opacity: _peek ? .58 : 1,
-                duration: motionDuration(context, 160),
-                child: Listener(
-                  onPointerDown: (_) {
-                    _pressedAt = DateTime.now();
-                    _briefPreview?.cancel();
-                    _preview(true);
-                  },
-                  onPointerUp: (_) {
-                    if (_briefPreview?.isActive != true) _preview(false);
-                  },
-                  onPointerCancel: (_) => _preview(false),
-                  child: FilledButton.icon(
-                    onPressed: _shortPreview,
-                    icon: const SkyGlyph(SkyIcon.eye, size: 22),
-                    label: Text(_peek ? '松开继续' : '按住看原景'),
+        if (stars.isEmpty)
+          const Center(child: Text('完成一次专注，点亮第一颗星', style: inscription))
+        else if (widget.grouped)
+          SafeArea(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 560),
+                child: PageStorage(
+                  bucket: _bucket,
+                  child: _GroupedStars(
+                    stars: stars,
+                    onLocate: widget.onLocate,
+                    onInspect: widget.onInspect,
                   ),
                 ),
+              ),
+            ),
+          )
+        else
+          _StarMap(
+            stars: stars,
+            selected: showStar,
+            onSelect: (s) => setState(() => _selected = s),
+            onInspect: widget.onInspect,
+            onSave: widget.onSave,
+          ),
+        SafeArea(
+          child: Align(
+            alignment: Alignment.topCenter,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(17, 12, 17, 0),
+              child: Row(
+                children: [
+                  const SkyGlyph(SkyIcon.stars, size: 32),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.grouped ? '星星总览' : '整理星星',
+                          maxLines: 1,
+                          style: inscription.copyWith(
+                            fontSize: 21,
+                            letterSpacing: 3,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        DefaultTextStyle(
+                          style: const TextStyle(fontSize: 13, color: mist),
+                          child: Row(
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  data.currentScene,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              Text(' · ${sceneStarCount(stars.length)}'),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: widget.onBack,
+                    child: Text(backToGroups ? '查看分组' : '完成'),
+                  ),
+                ],
               ),
             ),
           ),
@@ -286,24 +180,155 @@ class _StarMap extends StatefulWidget {
 }
 
 class _StarMapState extends State<_StarMap> {
-  StarLayout? _layout;
-  (Size, Rect, int)? _geometry;
+  static const _side = 46.0;
   SkyStar? _moving;
   Offset? _dragPoint;
+  Map<SkyStar, Offset>? _beforeSort;
+
+  void _sortOrUndo(Size size, Rect safe) {
+    final stars = widget.stars;
+    if (_moving != null || stars.isEmpty || safe.isEmpty) return;
+    final previous = _beforeSort;
+    // A timer can add a star while this page is open. Undo only moves
+    // records that were present when the user arranged this scene.
+    final positions = previous == null
+        ? arrangedPositions(stars.length, size, safe)
+        : [for (final star in stars) previous[star] ?? Offset(star.x, star.y)];
+    setState(() {
+      _beforeSort = previous == null
+          ? {for (final star in stars) star: Offset(star.x, star.y)}
+          : null;
+      for (final (i, star) in stars.indexed) {
+        star.x = positions[i].dx;
+        star.y = positions[i].dy;
+      }
+    });
+    widget.onSave();
+  }
+
+  Widget _toolbar(Size size, Rect safe) {
+    final undo = _beforeSort != null;
+    final selected = widget.selected;
+    return SafeArea(
+      child: Align(
+        alignment: Alignment.bottomCenter,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 15),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (selected != null) ...[
+                Flexible(
+                  child: TextButton(
+                    onPressed: () => widget.onInspect(selected),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Flexible(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                selected.taskName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: inscription.copyWith(fontSize: 16),
+                              ),
+                              FittedBox(
+                                fit: BoxFit.scaleDown,
+                                child: Text(
+                                  '${formatClock(selected.duration ~/ 1000)} · ${selected.date}',
+                                  style: const TextStyle(
+                                    color: mist,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Icon(Icons.chevron_right, size: 16),
+                      ],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 8),
+              ],
+              FilledButton.icon(
+                onPressed: _moving == null
+                    ? () => _sortOrUndo(size, safe)
+                    : null,
+                icon: SkyGlyph(undo ? SkyIcon.back : SkyIcon.arrange, size: 23),
+                label: Text(undo ? '撤销排序' : '一键排序'),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Offset _center(SkyStar star, Size size) =>
+      Offset(star.x * size.width, star.y * size.height);
+
+  SkyStar? _starAt(Offset point, Size size) {
+    // Overlapping touch targets should not hide a closer star.
+    SkyStar? nearest;
+    var distance = _side * _side / 4;
+    for (final star in widget.stars.reversed) {
+      final d = (_center(star, size) - point).distanceSquared;
+      if (d < distance || (d == distance && star == widget.selected)) {
+        nearest = star;
+        distance = d;
+      }
+    }
+    return nearest;
+  }
+
+  void _inspect(SkyStar? star) {
+    widget.onSelect(star);
+    if (star != null) widget.onInspect(star);
+  }
 
   void _endDrag(Size size, {bool save = false}) {
-    if (_moving == null) return;
+    final star = _moving;
+    if (star == null) return;
     if (save) {
-      _moving!
-        ..x = _dragPoint!.dx / size.width
-        ..y = _dragPoint!.dy / size.height;
-      _layout = null;
+      _beforeSort = null;
+      star.x = _dragPoint!.dx / size.width;
+      star.y = _dragPoint!.dy / size.height;
       widget.onSave();
     }
     setState(() {
       _moving = null;
       _dragPoint = null;
     });
+  }
+
+  Widget _marker(SkyStar star, Size size, double scale) {
+    final point = star == _moving ? _dragPoint! : _center(star, size);
+    final selected = star == widget.selected;
+    return AnimatedPositioned(
+      key: ObjectKey(star),
+      duration: star == _moving ? Duration.zero : motionDuration(context, 420),
+      curve: Curves.easeInOutCubic,
+      left: point.dx - _side / 2,
+      top: point.dy - _side / 2,
+      width: _side,
+      height: _side,
+      child: Semantics(
+        label: _description(star),
+        button: true,
+        selected: selected,
+        onTap: () => _inspect(star),
+        child: AnimatedScale(
+          scale: star == _moving ? 1.18 : scale,
+          duration: motionDuration(context, 150),
+          child: CustomPaint(painter: _Marker.onMap(star, selected)),
+        ),
+      ),
+    );
   }
 
   @override
@@ -313,92 +338,60 @@ class _StarMapState extends State<_StarMap> {
       builder: (ctx, constraints) {
         final size = constraints.biggest;
         final safe = padding.deflateRect(Offset.zero & size);
-        final area = Rect.fromLTRB(
-          safe.left + 3,
-          safe.top + math.min(78, safe.height * .27),
-          safe.right - 3,
-          safe.bottom - math.min(124, safe.height * .36),
-        );
-        final geometry = (size, area, widget.stars.length);
-        if (geometry != _geometry) {
-          _layout = null;
-          _geometry = geometry;
-        }
-        final layout = _layout ??= StarLayout.project(widget.stars, size, area);
-        final side = layout.hitSize;
-        final target = area.deflate(side / 2);
-        final markers = Map.of(layout.points);
-        final dragStar = _moving;
-        if (dragStar != null && markers.containsKey(dragStar)) {
-          markers.remove(dragStar);
-          markers[dragStar] = _dragPoint!;
-        }
+        final selected = widget.selected;
+        // Shrink only the artwork on crowded, small screens. The gesture
+        // radius stays the same even when two stars are close together.
+        final scale =
+            (math.sqrt(safe.width * safe.height / widget.stars.length) / 70)
+                .clamp(.7, 1.0);
         return Stack(
           fit: StackFit.expand,
           children: [
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               excludeFromSemantics: true,
-              onTap: () => widget.onSelect(null),
-              child: CustomPaint(
-                painter: _Leaders(layout, dragStar, widget.selected, area),
-              ),
-            ),
-            for (final entry in markers.entries)
-              Positioned(
-                key: ObjectKey(entry.key),
-                left: entry.value.dx - side / 2,
-                top: entry.value.dy - side / 2,
-                width: side,
-                height: side,
-                child: Semantics(
-                  label: _description(entry.key),
-                  button: true,
-                  selected: entry.key == widget.selected,
-                  child: GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      widget.onSelect(entry.key);
-                      widget.onInspect(entry.key);
-                    },
-                    dragStartBehavior: DragStartBehavior.down,
-                    onPanStart: (e) {
-                      if (_moving != null) return;
-                      setState(() {
-                        _moving = entry.key;
-                        _dragPoint = entry.value;
-                      });
-                      widget.onSelect(entry.key);
-                    },
-                    onPanUpdate: (e) {
-                      if (_moving != entry.key) return;
-                      final p = _dragPoint! + e.delta;
-                      setState(
-                        () => _dragPoint = Offset(
-                          p.dx.clamp(target.left, target.right),
-                          p.dy.clamp(target.top, target.bottom),
-                        ),
-                      );
-                    },
-                    onPanEnd: (_) {
-                      if (_moving == entry.key) _endDrag(size, save: true);
-                    },
-                    onPanCancel: () {
-                      if (_moving == entry.key) _endDrag(size);
-                    },
-                    child: AnimatedScale(
-                      scale: entry.key == dragStar ? 1.18 : 1,
-                      duration: motionDuration(context, 150),
-                      child: CustomPaint(
-                        painter: _Marker(
-                          entry.key,
-                          entry.key == widget.selected,
-                        ),
-                      ),
+              onTapUp: (e) => _inspect(_starAt(e.localPosition, size)),
+              dragStartBehavior: DragStartBehavior.down,
+              onPanStart: (e) {
+                final star = _starAt(e.localPosition, size);
+                if (star == null) return;
+                setState(() {
+                  _moving = star;
+                  _dragPoint = _center(star, size);
+                });
+                widget.onSelect(star);
+              },
+              onPanUpdate: (e) {
+                final from = _dragPoint;
+                if (from == null) return;
+                final p = from + e.delta;
+                // Limit only the user's drag. A saved star near an edge must
+                // stay there when the map opens or the screen size changes.
+                setState(
+                  () => _dragPoint = Offset(
+                    p.dx.clamp(
+                      math.min(from.dx, safe.left + 16),
+                      math.max(from.dx, safe.right - 16),
+                    ),
+                    p.dy.clamp(
+                      math.min(from.dy, safe.top + 92),
+                      math.max(from.dy, safe.bottom - 80),
                     ),
                   ),
-                ),
+                );
+              },
+              onPanEnd: (_) => _endDrag(size, save: true),
+              onPanCancel: () => _endDrag(size),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  for (final star in widget.stars)
+                    if (star != selected) _marker(star, size, scale),
+                  if (selected != null) _marker(selected, size, scale),
+                ],
               ),
+            ),
+            _toolbar(size, safe),
           ],
         );
       },
@@ -409,47 +402,10 @@ class _StarMapState extends State<_StarMap> {
 String _description(SkyStar star) =>
     '${star.taskName}，${star.date}，${formatClock(star.duration ~/ 1000)}';
 
-class _Leaders extends CustomPainter {
-  const _Leaders(this.layout, this.dragging, this.selected, this.area);
-  final StarLayout layout;
-  final SkyStar? dragging, selected;
-  final Rect area;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final dense = layout.points.length > 60;
-    if (dense && selected == null) return;
-    canvas.save();
-    canvas.clipRect(area);
-    final paint = Paint()
-      ..strokeWidth = 1
-      ..strokeCap = StrokeCap.round;
-    for (final e in layout.points.entries) {
-      if (e.key == dragging || (dense && e.key != selected)) continue;
-      paint.color = e.key == selected ? gold : jade.withValues(alpha: .66);
-      final origin = Offset(e.key.x * size.width, e.key.y * size.height);
-      final d = e.value - origin;
-      final length = d.distance;
-      if (length < layout.hitSize * .31) continue;
-      canvas.drawCircle(origin, 2.1, paint);
-      final step = d / length;
-      for (double t = 0; t < length; t += 5) {
-        canvas.drawLine(origin + step * t, origin + step * (t + 2), paint);
-      }
-    }
-    canvas.restore();
-  }
-
-  @override
-  bool shouldRepaint(_Leaders old) =>
-      layout != old.layout ||
-      old.dragging != dragging ||
-      old.selected != selected ||
-      old.area != area;
-}
-
 class _Marker extends CustomPainter {
-  const _Marker(this.star, [this.selected = false]);
+  const _Marker(this.star) : selected = false, onMap = false;
+  const _Marker.onMap(this.star, this.selected) : onMap = true;
+  final bool onMap;
   final SkyStar star;
   final bool selected;
 
@@ -459,11 +415,13 @@ class _Marker extends CustomPainter {
     canvas.save();
     canvas.translate(size.width / 2, size.height / 2);
     canvas.scale(scale);
-    canvas.drawCircle(
-      Offset.zero,
-      16,
-      Paint()..color = const Color(0xF0062238),
-    );
+    if (!onMap) {
+      canvas.drawCircle(
+        Offset.zero,
+        16,
+        Paint()..color = const Color(0xF0062238),
+      );
+    }
     final pen = Paint()
       ..color = jade
       ..style = PaintingStyle.stroke
@@ -501,7 +459,7 @@ class _Marker extends CustomPainter {
 
   @override
   bool shouldRepaint(_Marker old) =>
-      old.star != star || old.selected != selected;
+      old.star != star || old.selected != selected || old.onMap != onMap;
 }
 
 class _GroupedStars extends StatelessWidget {
@@ -533,7 +491,7 @@ class _GroupedStars extends StatelessWidget {
     }
     final groups = byTask.entries.toList();
     return Padding(
-      padding: const EdgeInsets.only(top: 76, bottom: 76),
+      padding: const EdgeInsets.only(top: 76, bottom: 12),
       child: ListView.separated(
         key: const PageStorageKey('stars-by-task'),
         padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),

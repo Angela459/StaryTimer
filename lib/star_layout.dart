@@ -1,114 +1,74 @@
 import 'dart:math' as math;
 import 'dart:ui';
 
-import 'stary_data.dart';
+import 'sky_motion.dart';
 
-/// Screen positions in the editor only. A star's saved coordinates are
-/// independent of other stars, screen insets and the available touch area.
-class StarLayout {
-  StarLayout._(this.points, this.hitSize);
+/// Positions for an explicit sort only, normalized against the whole sky.
+/// Keeping the seed stable makes a second sort predictable on the same screen.
+List<Offset> arrangedPositions(int count, Size size, Rect safe) {
+  if (count == 0 || size.isEmpty || safe.isEmpty) return [];
+  final side = math.min(26.0, safe.width * .1);
+  final sky = Rect.fromLTRB(
+    safe.left + side,
+    safe.top + math.min(98.0, safe.height * .24),
+    safe.right - side,
+    safe.bottom - math.min(86.0, safe.height * .22),
+  );
+  final w = math.min(510.0, safe.width);
+  final h = math.max(540.0, safe.height);
+  Rect band(double y, double width, double height) => Rect.fromCenter(
+    center: Offset(safe.center.dx, safe.top + y * h),
+    width: width,
+    height: height,
+  );
+  final moon = moonBounds(safe.size).shift(safe.topLeft);
+  final clock = band(.462, w * .755, math.min(w * .185, h * .09)).inflate(7);
+  final button = band(.658, math.min(280.0, w * .64), 56).inflate(6);
+  final captions = [
+    band(.386, w * .54, 45),
+    band(.54, w * .52, 46),
+    band(.58, w * .50, 30),
+    band(.658 + 60 / h, w * .32, 38),
+  ];
 
-  final Map<SkyStar, Offset> points;
-  final double hitSize;
-
-  factory StarLayout.project(List<SkyStar> stars, Size size, Rect area) {
-    if (stars.isEmpty || area.isEmpty) return StarLayout._({}, 44);
-    // Leave some spare cells so clusters spread locally in a crowded sky.
-    var spacing = math.min(
-      46.0,
-      math.sqrt(area.width * area.height / stars.length) * .86,
+  // Fill the largest remaining gap. Limit the score near the edges and
+  // on the timer so a sparse sky doesn't just fill the four corners.
+  final random = math.Random(459);
+  final spacing = math.sqrt(sky.width * sky.height / count);
+  final candidates = List.generate(
+    2048,
+    (_) => Offset(
+      sky.left + random.nextDouble() * sky.width,
+      sky.top + random.nextDouble() * sky.height,
+    ),
+  );
+  final scores = candidates.map((p) {
+    final edge = math.min(
+      math.min(p.dx - sky.left, sky.right - p.dx),
+      math.min(p.dy - sky.top, sky.bottom - p.dy),
     );
-    int columns, rows;
-    do {
-      columns = math.max(1, (area.width / spacing).floor());
-      rows = math.max(1, (area.height / spacing).floor());
-      if (columns * rows >= stars.length) break;
-      spacing *= .96;
-    } while (true);
-
-    final cellW = area.width / columns, cellH = area.height / rows;
-    final diameter = math.min(spacing, math.min(cellW, cellH));
-    final slots = <int, SkyStar>{};
-    final overflow = <(SkyStar, int, int)>[];
-    Offset original(SkyStar star) =>
-        Offset(star.x * size.width, star.y * size.height);
-    Offset center(int i) => Offset(
-      area.left + (i % columns + .5) * cellW,
-      area.top + (i ~/ columns + .5) * cellH,
-    );
-
-    // Reserve the stars' own cells first. An overlapping group may then
-    // borrow nearby free cells without pushing the rest of the sky aside.
-    for (final star in stars) {
-      final p = original(star);
-      final x = ((p.dx - area.left) / cellW).floor().clamp(0, columns - 1);
-      final y = ((p.dy - area.top) / cellH).floor().clamp(0, rows - 1);
-      final key = x + y * columns;
-      if (slots.containsKey(key)) {
-        overflow.add((star, x, y));
-      } else {
-        slots[key] = star;
-      }
+    var limit = math.min(spacing, math.max(36.0, spacing * .62) + edge);
+    if (clock.contains(p) ||
+        button.contains(p) ||
+        (p - moon.center).distance < moon.width / 2 + 6) {
+      limit = math.min(limit, 16.0);
+    } else if (captions.any((rect) => rect.contains(p))) {
+      limit = math.min(limit, 36.0);
     }
-    for (final (star, x, y) in overflow) {
-      int? free;
-      final anchor = original(star);
-      var distance = double.infinity;
-      for (var r = 1; free == null; r++) {
-        void consider(int col, int row) {
-          if (col < 0 || col >= columns || row < 0 || row >= rows) return;
-          final key = col + row * columns;
-          if (slots.containsKey(key)) return;
-          final d = (center(key) - anchor).distanceSquared;
-          if (d < distance) {
-            distance = d;
-            free = key;
-          }
-        }
+    return limit * limit;
+  }).toList();
 
-        for (var i = -r; i <= r; i++) {
-          consider(x + i, y - r);
-          consider(x + i, y + r);
-          if (i.abs() < r) {
-            consider(x - r, y + i);
-            consider(x + r, y + i);
-          }
-        }
-      }
-      slots[free!] = star;
+  final positions = <Offset>[];
+  for (var n = 0; n < count; n++) {
+    var best = 0;
+    for (var i = 1; i < scores.length; i++) {
+      if (scores[i] > scores[best]) best = i;
     }
-
-    // Relax each marker back toward its exact position where neighbors allow.
-    final positions = <SkyStar, Offset>{};
-    for (final entry in slots.entries) {
-      final col = entry.key % columns, row = entry.key ~/ columns;
-      bool taken(int x, int y) =>
-          x >= 0 && x < columns && slots.containsKey(y * columns + x);
-      bool side(int x) =>
-          taken(x, row - 1) || taken(x, row) || taken(x, row + 1);
-      final c = center(entry.key);
-      final p = original(entry.value);
-      final half = diameter / 2;
-      final dx = (cellW - diameter) / 2, dy = (cellH - diameter) / 2;
-      positions[entry.value] = Offset(
-        p.dx.clamp(
-          side(col - 1)
-              ? c.dx - dx
-              : math.max(area.left + half, c.dx - cellW / 2),
-          side(col + 1)
-              ? c.dx + dx
-              : math.min(area.right - half, c.dx + cellW / 2),
-        ),
-        p.dy.clamp(
-          taken(col, row - 1)
-              ? c.dy - dy
-              : math.max(area.top + half, c.dy - cellH / 2),
-          taken(col, row + 1)
-              ? c.dy + dy
-              : math.min(area.bottom - half, c.dy + cellH / 2),
-        ),
-      );
+    final p = candidates[best];
+    positions.add(Offset(p.dx / size.width, p.dy / size.height));
+    for (var i = 0; i < scores.length; i++) {
+      scores[i] = math.min(scores[i], (p - candidates[i]).distanceSquared);
     }
-    return StarLayout._(positions, diameter);
   }
+  return positions;
 }

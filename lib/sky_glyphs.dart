@@ -12,6 +12,7 @@ enum SkyIcon {
   mountains,
   brush,
   stars,
+  arrange,
   hourglass,
   sundial,
   back,
@@ -265,6 +266,13 @@ class _Enamel extends CustomPainter {
         star(14, 19, 15);
         star(27, 8, 7);
         star(27, 28, 4.5);
+      case SkyIcon.arrange:
+        for (final x in [8.0, 28.0]) {
+          star(x, 8, 6);
+          star(x, 28, 6);
+        }
+        canvas.drawCircle(const Offset(18, 18), 8, enamel);
+        star(18, 18, 8);
       case SkyIcon.sundial:
         const c = Offset(18, 19);
         canvas.drawCircle(c, 12, enamel);

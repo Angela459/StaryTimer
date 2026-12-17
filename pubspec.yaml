@@ -1,7 +1,7 @@
 name: stary_timer
 description: "带养成功能的星空计时器"
 publish_to: 'none'
-version: 1.2.0+4
+version: 1.2.1+5
 
 environment:
   sdk: ^3.14.3
