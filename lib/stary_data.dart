@@ -277,6 +277,7 @@ class StaryStore {
   StaryStore(this._file);
 
   final File _file;
+  File get updatePreferences => File('${_file.path}.updates');
   Future<void> _pending = Future.value();
 
   static const _platform = MethodChannel('com.starytimer.app/storage');

@@ -26,6 +26,7 @@ import java.util.zip.ZipOutputStream
 
 class MainActivity : FlutterActivity() {
     private val storageWorker = Executors.newSingleThreadExecutor()
+    private val updates = AppUpdates(this, storageWorker)
     private var pendingDocument: DocumentRequest? = null
 
     private data class DocumentRequest(
@@ -51,6 +52,8 @@ class MainActivity : FlutterActivity() {
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.starytimer.app/updates")
+            .setMethodCallHandler(updates)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "com.starytimer.app/storage")
             .setMethodCallHandler { call, result ->
                 when (call.method) {
@@ -100,6 +103,7 @@ class MainActivity : FlutterActivity() {
     @Deprecated("Activity results are forwarded to the FlutterActivity.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (updates.onPermissionResult(requestCode)) return
         if (requestCode != DOCUMENT_REQUEST) return
         val request = pendingDocument ?: return
         pendingDocument = null

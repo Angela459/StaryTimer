@@ -32,14 +32,17 @@ Widget skyImage(
 }
 
 class SkyBackdrop extends StatelessWidget {
-  const SkyBackdrop({super.key, required this.image});
+  const SkyBackdrop({super.key, required this.image, this.showLights = true});
+  final bool showLights;
 
   final Uint8List? image;
 
   @override
   Widget build(BuildContext context) => RepaintBoundary(
     child: CustomPaint(
-      foregroundPainter: image == null ? const _DistantLights() : null,
+      foregroundPainter: image == null && showLights
+          ? const _DistantLights()
+          : null,
       child: skyImage(image, cacheWidth: 1500),
     ),
   );

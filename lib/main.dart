@@ -1,16 +1,17 @@
 import 'dart:async';
 import 'dart:math' as math;
 
-import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'app_updates.dart';
 import 'duration_sheet.dart';
 import 'sky_glyphs.dart';
 import 'sky_motion.dart';
 import 'sky_pages.dart';
 import 'sky_theme.dart';
 import 'sky_widgets.dart';
+import 'star_organizer.dart';
 import 'stary_data.dart';
 import 'timer_model.dart';
 import 'timer_page.dart';
@@ -54,12 +55,13 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   Timer? _dismissNotice;
   String? _timerNotice;
   StaryStore? _store;
+  AppUpdates? _updates;
   StaryData? _data;
   Object? _loadError;
   _Page _page = _Page.timer;
   bool _hidden = false;
   bool _busy = false;
-  SkyStar? _dragged;
+  SkyStar? _located;
   int _lastDisplayedSecond = -1;
 
   StaryData get data => _data!;
@@ -77,6 +79,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
+    _updates?.dispose();
     _ticker.cancel();
     _dismissNotice?.cancel();
     super.dispose();
@@ -84,7 +87,10 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed) _tick();
+    if (state == AppLifecycleState.resumed) {
+      _tick();
+      unawaited(_checkForUpdates());
+    }
   }
 
   Future<void> _load() async {
@@ -95,10 +101,43 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
       if (!mounted) return;
       setState(() {
         _store = store;
+        _updates = AppUpdates(store.updatePreferences);
         _applyData(loaded);
       });
+      unawaited(_initializeUpdates());
     } catch (error) {
       if (mounted) setState(() => _loadError = error);
+    }
+  }
+
+  Future<void> _initializeUpdates() async {
+    await _updates!.initialize();
+    if (mounted) await _checkForUpdates();
+  }
+
+  void _showUpdates() {
+    if (mounted) {
+      unawaited(showUpdateSheet(context, _updates!, () => _timer.started));
+    }
+  }
+
+  Future<void> _checkForUpdates() async {
+    final updates = _updates;
+    if (updates == null || !await updates.check(background: true)) return;
+    if (mounted &&
+        !_hidden &&
+        !_busy &&
+        _page == _Page.timer &&
+        !_timer.started &&
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed &&
+        ModalRoute.of(context)?.isCurrent == true) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('星空计时器有${updates.summary}'),
+          action: SnackBarAction(label: '查看', onPressed: _showUpdates),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
     }
   }
 
@@ -242,9 +281,9 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     }
   }
 
-  void _navigate(_Page page) {
-    if (_page == _Page.edit) _endDrag();
+  void _navigate(_Page page, {SkyStar? locate}) {
     setState(() {
+      _located = locate;
       _page = page;
       _timerNotice = null;
       _hidden = false;
@@ -256,6 +295,8 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
   void _back() {
     if (_hidden) {
       setState(() => _hidden = false);
+    } else if (_page == _Page.edit && _located != null) {
+      _navigate(_Page.history);
     } else {
       _navigate(_page == _Page.history ? _Page.account : _Page.timer);
     }
@@ -547,21 +588,6 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     _save();
   }
 
-  SkyStar? _starAt(Offset point, Size size) {
-    SkyStar? nearest;
-    var distance = double.infinity;
-    for (final star in data.stars.reversed) {
-      final center = Offset(star.x * size.width, star.y * size.height);
-      final radius = math.max(21, star.size * size.width / starReferenceWidth);
-      final delta = (center - point).distance;
-      if (delta <= radius && delta < distance) {
-        nearest = star;
-        distance = delta;
-      }
-    }
-    return nearest;
-  }
-
   Future<void> _starInfo(SkyStar star) async {
     final remove = await showModalBottomSheet<bool>(
       context: context,
@@ -788,14 +814,22 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
             onPopInvokedWithResult: (popped, _) {
               if (!popped) _back();
             },
-            child: LayoutBuilder(
-              builder: (context, constraints) => _sky(constraints.biggest),
-            ),
+            child: _sky(),
           ),
   );
 
-  Widget _sky(Size size) {
-    final editing = _page == _Page.edit;
+  Widget _sky() {
+    if (_page == _Page.edit || _page == _Page.history) {
+      return StarOrganizer(
+        data: data,
+        grouped: _page == _Page.history,
+        located: _located,
+        onBack: _back,
+        onLocate: (star) => _navigate(_Page.edit, locate: star),
+        onInspect: _starInfo,
+        onSave: _save,
+      );
+    }
     final timerVisible = !_hidden && _page == _Page.timer;
 
     return Stack(
@@ -822,8 +856,6 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
               onTap: _back,
             ),
           )
-        else if (editing)
-          _body(size)
         else ...[
           IgnorePointer(
             child: DecoratedBox(
@@ -846,7 +878,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
             child: Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 560),
-                child: SkyReveal(key: ValueKey(_page), child: _body(size)),
+                child: SkyReveal(key: ValueKey(_page), child: _body()),
               ),
             ),
           ),
@@ -862,7 +894,7 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
     );
   }
 
-  Widget _body(Size size) => switch (_page) {
+  Widget _body() => switch (_page) {
     _Page.timer => TimerPage(
       timer: _timer,
       notice: _timerNotice,
@@ -899,113 +931,12 @@ class _StaryHomeState extends State<StaryHome> with WidgetsBindingObserver {
       onImport: _import,
       onExport: _export,
       onHistory: () => _navigate(_Page.history),
+      updates: _updates!,
+      onUpdates: _showUpdates,
     ),
-    _Page.history => HistoryPage(
-      stars: data.stars,
-      onBack: _back,
-      onDelete: _deleteStar,
-    ),
-    _Page.edit => _editSky(size),
+    _Page.history || _Page.edit => throw StateError('星空整理页单独全屏显示'),
     _Page.help => GuidePage(onBack: _back),
   };
-
-  Widget _editSky(Size size) => Stack(
-    children: [
-      Positioned.fill(
-        child: GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTapUp: (event) {
-            final star = _starAt(event.localPosition, size);
-            if (star != null) unawaited(_starInfo(star));
-          },
-          dragStartBehavior: DragStartBehavior.down,
-          onPanStart: (event) => _dragged = _starAt(event.localPosition, size),
-          onPanUpdate: (event) {
-            final star = _dragged;
-            if (star == null) return;
-            final marginX = math.max(
-              star.size / starReferenceWidth,
-              14 / size.width,
-            );
-            final marginY = math.min(.45, marginX * size.width / size.height);
-            setState(() {
-              star.x = (event.localPosition.dx / size.width).clamp(
-                marginX,
-                1 - marginX,
-              );
-              star.y = (event.localPosition.dy / size.height).clamp(
-                marginY,
-                1 - marginY,
-              );
-            });
-          },
-          onPanEnd: (_) => _endDrag(),
-          onPanCancel: _endDrag,
-        ),
-      ),
-      SafeArea(
-        child: Align(
-          alignment: Alignment.topCenter,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 10),
-            child: Row(
-              children: [
-                Expanded(
-                  child: IgnorePointer(
-                    child: Text(
-                      data.currentScene,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: inscription,
-                    ),
-                  ),
-                ),
-                Semantics(
-                  label: '完成星空编辑',
-                  button: true,
-                  excludeSemantics: true,
-                  child: FilledButton(
-                    onPressed: _back,
-                    child: const Text('完成'),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-      if (_dragged == null)
-        IgnorePointer(
-          child: SafeArea(
-            child: Align(
-              alignment: Alignment.bottomCenter,
-              child: Padding(
-                padding: const EdgeInsets.fromLTRB(22, 0, 22, 26),
-                child: SkyPanel(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
-                    ),
-                    child: Text(
-                      data.stars.isEmpty ? '完成一次专注，点亮第一颗星' : '拖动星星调整位置，轻点查看记录',
-                      textAlign: TextAlign.center,
-                      style: const TextStyle(fontSize: 13, color: moonlight),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-    ],
-  );
-
-  void _endDrag() {
-    if (_dragged == null) return;
-    setState(() => _dragged = null);
-    _save();
-  }
 }
 
 class _NewTaskDialog extends StatefulWidget {

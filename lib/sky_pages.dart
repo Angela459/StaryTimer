@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
 
+import 'app_updates.dart';
 import 'sky_glyphs.dart';
 import 'sky_motion.dart';
 import 'sky_theme.dart';
@@ -244,99 +245,6 @@ class _CheckPainter extends CustomPainter {
   @override
   bool shouldRepaint(_CheckPainter old) =>
       old.done != done || old.stroke != stroke;
-}
-
-class HistoryPage extends StatelessWidget {
-  const HistoryPage({
-    super.key,
-    required this.stars,
-    required this.onBack,
-    required this.onDelete,
-  });
-
-  final List<SkyStar> stars;
-  final VoidCallback onBack;
-  final ValueChanged<SkyStar> onDelete;
-
-  @override
-  Widget build(BuildContext context) {
-    final history = stars.indexed.toList()
-      ..sort((a, b) {
-        final byDate = b.$2.date.compareTo(a.$2.date);
-        return byDate == 0 ? b.$1.compareTo(a.$1) : byDate;
-      });
-    return Column(
-      children: [
-        SkyHeader('历史记录', backLabel: '返回我的', onBack: onBack),
-        Expanded(
-          child: history.isEmpty
-              ? const Center(
-                  child: Text('当前场景暂无历史记录', style: TextStyle(color: mist)),
-                )
-              : ListView.builder(
-                  padding: _insets,
-                  itemCount: history.length,
-                  itemBuilder: (_, index) {
-                    final star = history[index].$2;
-                    final firstOnDay =
-                        index == 0 || history[index - 1].$2.date != star.date;
-                    return Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        if (firstOnDay)
-                          Padding(
-                            padding: EdgeInsets.fromLTRB(
-                              6,
-                              index == 0 ? 0 : 14,
-                              0,
-                              10,
-                            ),
-                            child: Text(
-                              star.date.isEmpty ? '未知日期' : star.date,
-                              style: const TextStyle(
-                                color: gold,
-                                fontSize: 14,
-                                shadows: starlight,
-                              ),
-                            ),
-                          ),
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: SkyPanel(
-                            child: ListTile(
-                              contentPadding: const EdgeInsets.only(
-                                left: 18,
-                                right: 4,
-                              ),
-                              leading: const SkyGlyph(SkyIcon.stars, size: 23),
-                              title: Text(
-                                star.taskName,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                              subtitle: Text(
-                                formatClock(star.duration ~/ 1000),
-                              ),
-                              trailing: IconButton(
-                                tooltip: '删除记录',
-                                onPressed: () => onDelete(star),
-                                icon: const Icon(
-                                  Icons.delete_outline,
-                                  color: mist,
-                                  size: 20,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ],
-                    );
-                  },
-                ),
-        ),
-      ],
-    );
-  }
 }
 
 class StatisticsPage extends StatefulWidget {
@@ -649,6 +557,8 @@ class AccountPage extends StatelessWidget {
     required this.data,
     required this.onImage,
     required this.onHistory,
+    required this.updates,
+    required this.onUpdates,
     required this.onScenes,
     required this.onImport,
     required this.onExport,
@@ -657,7 +567,8 @@ class AccountPage extends StatelessWidget {
   final VoidCallback onBack;
   final StaryData data;
   final ValueChanged<SkyImage> onImage;
-  final VoidCallback onHistory, onScenes, onImport, onExport;
+  final VoidCallback onHistory, onScenes, onImport, onExport, onUpdates;
+  final AppUpdates updates;
 
   @override
   Widget build(BuildContext context) => Column(
@@ -731,9 +642,23 @@ class AccountPage extends StatelessWidget {
                       detail: data.currentScene,
                     ),
                     _AccountRow(
-                      const SkyGlyph(SkyIcon.scroll),
-                      '历史记录',
+                      const SkyGlyph(SkyIcon.stars),
+                      '星星总览',
                       onHistory,
+                      detail: '按任务分组',
+                    ),
+                    ListenableBuilder(
+                      listenable: updates,
+                      builder: (context, _) => _AccountRow(
+                        Badge(
+                          isLabelVisible: updates.hasUpdate,
+                          backgroundColor: gold,
+                          child: const SkyGlyph(SkyIcon.update),
+                        ),
+                        '自动更新',
+                        onUpdates,
+                        detail: updates.summary,
+                      ),
                     ),
                   ],
                 ),
@@ -856,13 +781,13 @@ class GuidePage extends StatelessWidget {
               (
                 SkyIcon.eye,
                 '欣赏与整理星空',
-                '轻点右上角的眼睛隐藏界面，再轻点屏幕恢复。轻点左上角的「星空」，进入「整理星星」，拖动星星调整位置，轻点查看或删除记录。',
+                '轻点右上角的眼睛隐藏界面，再轻点屏幕恢复。轻点左上角的「星空」，进入「整理星星」。重叠的星星会临时分开，虚线指向原位。拖动调整位置，轻点查看或删除记录，按住下方按钮查看原景。',
               ),
               (SkyIcon.cloud, '切换场景', '在「场景分层」中创建不同的星空。每个场景各自保存星星、历史记录和时间统计。'),
               (
                 SkyIcon.orbit,
                 '查看统计与备份',
-                '在时间统计里轻点圆环或任务，查看专注时长和占比。在「我的」里可以更换图片、查看历史、导入和导出数据。',
+                '在时间统计里轻点圆环或任务，查看专注时长和占比。「我的」里的「星星总览」按任务分组。点击星星定位，长按查看或删除记录。',
               ),
             ])
               Padding(

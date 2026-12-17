@@ -17,6 +17,7 @@ enum SkyIcon {
   back,
   upload,
   download,
+  update,
   add,
 }
 
@@ -311,6 +312,22 @@ class _Enamel extends CustomPainter {
           pen..strokeWidth = 2,
         );
         star(29, 7, 4);
+      case SkyIcon.update:
+        const ring = Rect.fromLTWH(5, 5, 26, 26);
+        canvas.drawCircle(const Offset(18, 18), 10, enamel);
+        for (var i = 0; i < 2; i++) {
+          canvas.drawArc(ring, .21, 2.54, false, pen);
+          canvas.drawPath(
+            Path()
+              ..moveTo(6, 29)
+              ..lineTo(6, 23)
+              ..lineTo(12, 24),
+            pen,
+          );
+          canvas.translate(36, 36);
+          canvas.rotate(math.pi);
+        }
+        star(18, 18, 8);
       case SkyIcon.add:
         canvas.drawCircle(const Offset(18, 18), 13, enamel);
         canvas.drawArc(const Rect.fromLTWH(5, 5, 26, 26), -.4, 5.5, false, pen);

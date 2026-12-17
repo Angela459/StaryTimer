@@ -1,6 +1,6 @@
 # 星空计时器 · StaryTimer
 
-每完成一次专注，就点亮一颗星。支持番茄钟、正计时和倒计时，可以拖动星星布置夜空，按任务回顾专注时长。
+每完成一次专注，就点亮一颗星。支持番茄钟、正计时和倒计时，在「整理星星」里拖动布置夜空，在「星星总览」里按任务查看记录、点按定位或长按查看详情。
 
 [下载 Android APK 和 iOS IPA](https://github.com/Angela459/StaryTimer/releases/latest) · IPA 未签名，需用 Apple 开发者证书签名后才能安装。
 
@@ -9,6 +9,12 @@
 | 专注计时 | 任务列表 | 时间统计 |
 | :---: | :---: | :---: |
 | ![番茄钟与星空](docs/screenshots/timer.png) | ![任务时长与完成次数](docs/screenshots/tasks.png) | ![各任务专注时长占比](docs/screenshots/statistics.png) |
+
+| 整理星星 | 星星总览 | 我的 |
+| :---: | :---: | :---: |
+| ![高亮并临时分开重叠的星星](docs/screenshots/organizer.png) | ![按任务查看每颗星星](docs/screenshots/overview.png) | ![场景、更新与备份](docs/screenshots/account.png) |
+
+「我的 → 自动更新」默认每天检查一次，也可手动检查。Android 确认后下载并校验安装包，iOS 可打开发布页。
 
 在「我的」中可导出和恢复备份，导入会替换当前数据。
 
